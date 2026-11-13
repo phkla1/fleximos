@@ -50,7 +50,18 @@ test.describe("Supervisor Ops console", () => {
 
     const firstGroup = groups.first();
     if (!(await firstGroup.evaluate((node) => node.open))) await firstGroup.locator("summary").click();
-    await firstGroup.locator(".operator-tile").first().click();
+    await expect(firstGroup.locator(".operator-tile").first()).toBeVisible();
+
+    // Reset a sign-in PIN below, which mutates shared ops-api/pglite state. Target
+    // a dedicated operator by name rather than whichever tile sorts first, so the
+    // reset never races a concurrent operator-pwa sign-in — that suite signs in as
+    // Danjimoh Osheimoh and Nnamdi Nwosu, so steer the reset clear of both.
+    // One operator can surface in several condition groups, so take the first
+    // matching tile; every tile for the operator opens the same detail sheet.
+    const tile = page.locator("#teamBoard .operator-tile", { hasText: "Odeh Johnson Sunday" }).first();
+    const tileGroup = tile.locator("xpath=ancestor::details[contains(@class,'board-group')]");
+    if (!(await tileGroup.evaluate((node) => node.open))) await tileGroup.locator("summary").click();
+    await tile.click();
     await expect(page.locator("#operatorDialog")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Today's timeline" })).toBeVisible();
     await expect(page.locator("#operatorDialog .progress-track")).toBeVisible();
