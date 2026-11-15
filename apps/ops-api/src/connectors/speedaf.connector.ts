@@ -113,6 +113,11 @@ export class SpeedafConnector {
       await downloadButton.waitFor({ state: "visible", timeout: 10000 });
       // Capture the download at the context level (covers popup/target variance).
       const downloadPromise = context.waitForEvent("download", { timeout: 45000 });
+      // If anything below throws before we await it, the finally closes the
+      // context and this promise rejects with no handler → an unhandled rejection
+      // that crashes the process. A no-op catch keeps it handled either way; the
+      // real error still surfaces through `await downloadPromise` on the happy path.
+      downloadPromise.catch(() => undefined);
       await downloadButton.click();
       const download = await downloadPromise;
       const stream = await download.createReadStream();

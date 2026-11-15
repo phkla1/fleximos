@@ -9,6 +9,14 @@ import { SchedulerService } from "./scheduler.service.js";
 const port = Number(process.env.PORT || 4030);
 const host = process.env.HOST || "127.0.0.1";
 
+// Safety net: a background connector (e.g. a Playwright scrape) can throw or
+// leave a dangling promise that rejects after its try/catch has returned. By
+// default Node treats that as fatal and exits, taking the whole API (dashboards,
+// ingest, alerts) down with it. Log and keep serving instead — a single
+// connector hiccup must never crash the process.
+process.on("unhandledRejection", (reason) => console.error("[unhandledRejection]", reason));
+process.on("uncaughtException", (error) => console.error("[uncaughtException]", error));
+
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { cors: true });
 // Base64 document uploads (PDF scans up to ~10MB → ~13.4MB encoded) far exceed
 // the framework default body limit, so raise it explicitly. Keep some headroom.
