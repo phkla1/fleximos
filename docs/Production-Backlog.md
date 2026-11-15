@@ -7,11 +7,11 @@ Improvements captured from real use, starting with the first onboarding sessions
 | 1 | Batch upload for personnel (staff) | 2026-11-14 | done ✅ |
 | 2 | Warn in "new user" dialog when the person already has a login | 2026-11-14 | done ✅ |
 | 3 | Sites lat/lng reject high-precision coords from Google Maps | 2026-11-14 | done ✅ |
-| 4 | Fold hospital geocoding into the importer (background) | 2026-11-14 | open |
+| 4 | Fold hospital geocoding into the importer (background) | 2026-11-14 | done ✅ |
 | 5 | Speedaf pull crash takes down ops-api (unhandled rejection) | 2026-11-14 | done ✅ |
-| 6 | Inventory management (batteries, chargers, parts) | 2026-11-14 | open |
+| 6 | Inventory management (batteries, chargers, parts) | 2026-11-14 | done ✅ |
 | 7 | Align DestinyO email to the username convention (deferred) | 2026-11-14 | done ✅ |
-| 8 | No obvious way to move an amoeba from one site to another | 2026-11-14 | open |
+| 8 | No obvious way to move an amoeba from one site to another | 2026-11-14 | done ✅ (QA) |
 | 9 | Staff users carry an unneeded `operator` role | 2026-11-14 | done ✅ |
 
 ---
@@ -51,7 +51,11 @@ Pasting a coordinate copied from Google Maps (e.g. `3.4780440520406373`) into th
 **Fix:** change the inputs to `step="any"` and round/truncate to ~6 decimal places (≈0.11 m — ample) on input or before submit, so a long paste is silently normalised rather than blocked. Quick one-liner; still goes QA → prod per the no-straight-to-prod rule.
 
 ## 4. Fold hospital geocoding into the importer (background)
-**Raised:** 2026-11-14 (first onboarding session) · **Status:** open
+**Raised:** 2026-11-14 (first onboarding session) · **Status:** done ✅ (QA, 15 Nov — commit `9ce5603`)
+
+**Shipped:** a rate-limited `hospital-geocode` scheduled job (ops-api) resolves coordinates for any active facility missing lat/lng via OSM Nominatim — two-tier lookup (full street address → LGA-area centroid fallback, same result the offline tool gave), labelled by OSM result type (`street`/`lga_centroid`); one request at a time, ≥1.1s apart, generic User-Agent, per-run cap, failure-isolated. Triggered three ways: auto-enqueued after a committed import that left rows ungeocoded, a daily 03:45 WAT slot, and a **"Geocode now (N pending)"** button in the HR console facilities panel (polls + refreshes as results land). HR can now upload an address-only sheet. Verified end-to-end on QA (blank → enqueue → embedded worker → refill, 3/3 to correct LGA centroids). Remaining nicety (not blocking): persist a shared geocode cache in the DB; keep the CLI as a bulk fallback.
+
+<details><summary>original note</summary>
 
 Today HR must run a separate CLI (`tools/geocode-hospitals/geocode.mts`) on the raw facilities sheet to add `lat`/`lng`/`coords_quality` before the hospital importer will plot them. That's friction for a non-technical HR flow.
 
@@ -65,6 +69,7 @@ Today HR must run a separate CLI (`tools/geocode-hospitals/geocode.mts`) on the 
 - Import stays idempotent; re-running a sheet should only geocode genuinely new addresses.
 - Surface per-facility `coords_quality` in the ops-admin hospitals view so `lga_centroid`/`failed` rows can be eyeballed/corrected (the sites lat/lng paste fix, item 3, helps here).
 - Keep the CLI as a fallback/bulk path.
+</details>
 
 ## 5. Speedaf pull crash takes down ops-api (unhandled rejection)
 **Raised:** 2026-11-14 (noticed while deploying operator changes) · **Status:** open
@@ -91,7 +96,11 @@ It surfaced as a `triggerUncaughtException` (an unhandled promise rejection esca
 **Impact:** medium-high — a delivery-connector hiccup shouldn't interrupt the whole ops API (dashboards, ingest, alerts). Not a blocker today (it recovered), but should be hardened before heavy production reliance.
 
 ## 6. Inventory management (batteries, chargers, parts)
-**Raised:** 2026-11-14 (vehicle import) · **Status:** open
+**Raised:** 2026-11-14 (vehicle import) · **Status:** done ✅ (QA, 15 Nov — commit `664aa77`)
+
+**Shipped (v1):** new `ops_inventory_items` table — category (battery/charger/part/other), identifier/serial, make_model, status (in_stock/assigned/faulty/retired), `assigned_vehicle_id` (battery↔bike by VIN), `assigned_site_id`, notes; dedupe key = category + lower(identifier). OpsService list/create/update + summary (a VIN-linked item shows its bike's VIN/plate via a join); batch importer (a row carrying a VIN links to the bike and lands `assigned`, unknown VIN = row error, dup skips) + endpoints GET/POST/PATCH `/ops/v1/inventory` and `/ops/v1/imports/inventory`. ops-admin console: **Inventory** nav + section (add-form with a fleet VIN picker, category/status/search filters, inline status edit) and an **Import inventory** bulk panel. Battery↔bike custody is recorded here while Tankvolt owns the physical pairing ([[tankvolt-battery-vehicle-association]]). Verified on QA incl. a live create through the console UI. Deferred to v2: richer battery health/state-of-charge, parts catalogue, pulling battery↔bike straight from the Tankvolt side as the source of truth.
+
+<details><summary>original note</summary>
 
 The fleet sheets carry more than bikes. The Tankvolt workbook's `EV BIKE TANKVOLT` tab stacks, under one `Type` column: **Motorcycle** rows (the bikes), **Battery** rows (serials like `BT207205015HYCY260225123`), and **Charger** rows (serials like `22016050005`). The vehicle importer now imports only the Motorcycle rows and **skips** Battery/Charger as "not a vehicle (inventory)". We need a proper home for that inventory.
 
@@ -103,6 +112,7 @@ The fleet sheets carry more than bikes. The Tankvolt workbook's `EV BIKE TANKVOL
 - Decide whether inventory lives in ops-api beside vehicles or its own module.
 
 **Why now:** staff are uploading fleet sheets today that contain this data; for the moment it's silently skipped on vehicle import (surfaced as skip rows), so nothing is lost but nothing is captured either.
+</details>
 
 ## 7. Align DestinyO email to the username convention (deferred)
 **Raised:** 2026-11-14 (FemiM login ticket) · **Status:** open
@@ -116,11 +126,22 @@ The staff login username is the email's local part, and the convention is email 
 **Root cause / prevention:** manual staff creation lets the email drift from the username people expect. The **personnel batch importer (backlog #1)** auto-generates `display_name` and should generate the email from the same rule, eliminating this class of ticket. Consider also auto-deriving/validating email ↔ display-name on manual create. (Minor related note from this ticket: the foundation `/identity` API rejected an ad-hoc service-token call during debugging while the app's own internal calls worked — worth a quick check that the service token path is consistent, though it isn't affecting users.)
 
 ## 8. No obvious way to move an amoeba from one site to another
-**Raised:** 2026-11-14 (HR) · **Status:** open
+**Raised:** 2026-11-14 (HR) · **Status:** done ✅ (QA, 15 Nov — commit `b1ad1ff`)
+
+**Owner model correction (15 Nov):** an amoeba is **based at** a site; **many amoebas can be based at one site**; there is **no "primary"/owning amoeba** (that concept was wrong, and was the blocker). See [[fleximos-amoeba-model]].
+
+**Shipped:** `amoeba_sites.amoeba_id` made nullable (now only a legacy creator marker, not an owner); a clean `POST /amoeba/v1/amoebas/:id/move-site` repoints the amoeba's based-at link, unrestricted, leaving the vacated site as an unoccupied location. Attendance geofencing now matches an operator against **every site its amoeba is based at** (`amoeba_site_links`), not a single owning `amoeba_id` — backward-compatible with today's 1:1 data. HR console: amoebas table gains a **"Based at \<site\>"** column with a compact "move to…" picker + Move; the confirm dialog notes the destination's accommodation-bed count. Verified on QA by moving Egbeda-1 across sites and back through the console.
+
+**Two follow-ups:**
+1. **Sites view still shows the old "primary ★ / share / unshare" language** — now inconsistent with the based-at model; relabel to "amoebas based here" (all equal, all movable) and drop the star.
+2. **Accommodation on a move is warn-only** (shows destination beds). Open product decision: should a move be **hard-blocked** when the destination's beds can't fit the moving amoeba's accommodated riders (with a count), or allowed-and-flagged?
+
+<details><summary>original note</summary>
 
 HR wanted to move the **Kainji** amoeba to the **Egbeda** site and found no obvious route. Site↔amoeba is M:N and the Sites page lets you *share* a site with additional amoebas and *unshare* non-primary links — but there's no clear "move this amoeba to a different site" action, and an amoeba's **primary** site link can't be removed at all (hard-guarded), so you can't move an amoeba off its primary site.
 
 **Improvement:** an amoeba-centric way to manage its site(s) — e.g. on the Amoebas page (or the amoeba row), show its site(s) and allow "move to / set primary site" (swap the primary link) and add/remove shared sites, mirroring how operators are placed into amoebas. Decide what "primary site" means operationally (geofence/accommodation anchor) and allow it to change, not just add.
+</details>
 
 ## 9. Staff users carry an unneeded `operator` role
 **Raised:** 2026-11-14 (roster UI questions) · **Status:** open
