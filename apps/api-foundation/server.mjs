@@ -640,11 +640,31 @@ async function findPersonByPhoneOrEmail(phone, email, exceptPersonId = null) {
   );
 }
 
+// Normalise a Nigerian mobile number to +234 E.164, or return null if it isn't a
+// valid NG mobile. Mirrors the batch importer's rule so every entry path (manual
+// HR add AND bulk import) stores the SAME format: accepts a leading 0
+// (08031234567), a stripped-0 10-digit number (8031234567, as Excel leaves it),
+// and a +234/234 prefix.
+function normalizeNgPhone(raw) {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  let national;
+  if (digits.length === 10) national = digits;
+  else if (digits.length === 11 && digits.startsWith("0")) national = digits.slice(1);
+  else if (digits.length === 13 && digits.startsWith("234")) national = digits.slice(3);
+  if (!national || !/^[789]\d{9}$/.test(national)) return null;
+  return `+234${national}`;
+}
+
+function hasPhone(body) {
+  return body.phone !== undefined && body.phone !== null && String(body.phone).trim() !== "";
+}
+
 function validatePersonInput(body, partial = false) {
   const details = [];
   if (!partial && !body.display_name) details.push({ field: "display_name", reason: "required" });
   if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) details.push({ field: "email", reason: "invalid_email" });
   if (body.nin && !/^\d{11}$/.test(String(body.nin))) details.push({ field: "nin", reason: "invalid_nin_must_be_11_digits" });
+  if (hasPhone(body) && !normalizeNgPhone(body.phone)) details.push({ field: "phone", reason: "invalid_phone_must_be_ng_mobile" });
   if (body.global_status && !allowedPersonStatuses.has(body.global_status)) {
     details.push({ field: "global_status", reason: "invalid_status" });
   }
@@ -838,7 +858,10 @@ async function handleIdentity(req, res, parts) {
     const body = await readBody(req);
     const details = validatePersonInput(body);
     if (details.length) return error(res, 400, "validation_failed", "Person request is invalid.", details);
-    if (await findPersonByPhoneOrEmail(body.phone, body.email)) {
+    // Store the normalised +234 form so the dup-check and every downstream match
+    // see a consistent number regardless of how it was typed.
+    const normalizedPhone = hasPhone(body) ? normalizeNgPhone(body.phone) : null;
+    if (await findPersonByPhoneOrEmail(normalizedPhone, body.email)) {
       return error(res, 409, "duplicate_person", "A person with this phone or email already exists.");
     }
     if (body.nin && (await one("SELECT person_id FROM people WHERE nin = $1", [String(body.nin)]))) {
@@ -850,7 +873,7 @@ async function handleIdentity(req, res, parts) {
         person_id: prefixed("person"),
         legal_name: body.legal_name || body.display_name,
         display_name: body.display_name,
-        phone: body.phone || null,
+        phone: normalizedPhone,
         email: body.email || null,
         nin: body.nin ? String(body.nin) : null,
         global_status: body.global_status || "active",
@@ -899,14 +922,16 @@ async function handleIdentity(req, res, parts) {
     if (!person) return error(res, 404, "not_found", "Person not found.");
     const details = validatePersonInput(body, true);
     if (details.length) return error(res, 400, "validation_failed", "Person update is invalid.", details);
-    if (await findPersonByPhoneOrEmail(body.phone, body.email, id)) {
+    // Only touch the phone if this update supplies one; normalise it on write.
+    const phoneForWrite = ("phone" in body) ? (hasPhone(body) ? normalizeNgPhone(body.phone) : null) : person.phone;
+    if (await findPersonByPhoneOrEmail(("phone" in body) ? phoneForWrite : null, body.email, id)) {
       return error(res, 409, "duplicate_person", "A person with this phone or email already exists.");
     }
     if (body.nin && (await one("SELECT person_id FROM people WHERE nin = $1 AND person_id <> $2", [String(body.nin), id]))) {
       return error(res, 409, "duplicate_person", "A person with this NIN already exists.");
     }
     const response = await onceForIdempotency(key, async () => {
-      const updated = { ...person, ...body, updated_at: now() };
+      const updated = { ...person, ...body, phone: phoneForWrite, updated_at: now() };
       await exec(
         `UPDATE people SET
           legal_name = $2,
