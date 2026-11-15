@@ -306,6 +306,28 @@ export class OpsController {
     return this.backfill.backfillPlatform(body, actor.person_id);
   }
 
+  @ApiTags("Imports")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Match a platform report to operators (preview only; writes nothing)" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/platform-mapping/preview")
+  async previewPlatformMapping(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.batchImport.previewPlatformMapping(body);
+  }
+
+  @ApiTags("Imports")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Commit confirmed platform-mapping decisions (registers drivers + replays their quarantined records)" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/platform-mapping/commit")
+  async commitPlatformMapping(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.ops.commitPlatformMapping(body, actor.person_id);
+  }
+
   @ApiTags("Backfill")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Import an inDrive weekly workbook into daily records (dry-run by default; set dry_run:false to commit)" })

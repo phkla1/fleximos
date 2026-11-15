@@ -2153,6 +2153,112 @@ export class OpsService {
     return { operator_id: operatorId, platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, dates: [...dates] };
   }
 
+  /* ----------------------- batch platform mapping --------------------------- */
+
+  // Lean operator roster for identity matching: id, person, status, and the
+  // plate of the vehicle they hold (for plate-based matching).
+  async matchRoster() {
+    return this.db.many<any>(
+      `SELECT o.operator_id, o.person_id, o.operator_status, v.plate AS vehicle_plate
+       FROM ops_operators o LEFT JOIN ops_vehicles v ON v.vehicle_id = o.vehicle_id`
+    );
+  }
+
+  async listPlatformRegistrations(platformAccountId: string) {
+    return this.db.many<any>(
+      "SELECT operator_id, platform_operator_id, registration_status FROM ops_operator_platform_accounts WHERE platform_account_id = $1",
+      [platformAccountId]
+    );
+  }
+
+  // Map (or re-map) a platform driver id to an operator, then replay any
+  // quarantined records for that id so past revenue lands. Keeps one id per
+  // operator per platform (UNIQUE) AND one operator per id (so re-mapping an id
+  // that sat on another operator moves it). Used by the batch mapping tool.
+  async mapDriverToOperator(platformAccountId: string, platformOperatorId: string, operatorId: string, actorPersonId: string) {
+    await this.getOperator(operatorId); // 404s if missing
+    if (!(await this.db.one("SELECT platform_account_id FROM ops_platform_accounts WHERE platform_account_id = $1", [platformAccountId]))) {
+      throw new BadRequestException("platform_account_id does not exist.");
+    }
+    // Move the id off any other operator so a driver id is never double-claimed.
+    await this.db.exec(
+      "DELETE FROM ops_operator_platform_accounts WHERE platform_account_id = $1 AND platform_operator_id = $2 AND operator_id <> $3",
+      [platformAccountId, platformOperatorId, operatorId]
+    );
+    const timestamp = this.now();
+    // Upsert this operator's registration for the account (reassign the id if it
+    // changed). UNIQUE(operator_id, platform_account_id) drives the conflict.
+    await this.db.exec(
+      `INSERT INTO ops_operator_platform_accounts
+        (registration_id, operator_id, platform_account_id, platform_operator_id, registration_status, activated_at, deactivated_at, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,'active',$5,NULL,$5,$5)
+       ON CONFLICT (operator_id, platform_account_id) DO UPDATE SET
+         platform_operator_id = EXCLUDED.platform_operator_id,
+         registration_status = 'active',
+         deactivated_at = NULL,
+         updated_at = EXCLUDED.updated_at`,
+      [this.id("registration"), operatorId, platformAccountId, platformOperatorId, timestamp]
+    );
+    // Replay quarantined records for this driver id (same as the single-driver
+    // resolve path), so historical revenue is recovered.
+    const quarantined = await this.db.many<any>(
+      "SELECT unmatched_id, payload, record_date::text AS record_date FROM ops_unmatched_platform_records WHERE platform_account_id=$1 AND platform_operator_id=$2 AND status='pending' ORDER BY record_date",
+      [platformAccountId, platformOperatorId]
+    );
+    const dates = new Set<string>();
+    const resolvedIds: string[] = [];
+    for (const row of quarantined) {
+      const recordDate = String(row.record_date).slice(0, 10);
+      const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
+      try {
+        await this.ingestDailyRecords(
+          { platform_account_id: platformAccountId, record_date: recordDate, source: "live", records: [payload] },
+          actorPersonId
+        );
+        dates.add(recordDate);
+        resolvedIds.push(row.unmatched_id);
+      } catch { /* leave pending on failure; others still proceed */ }
+    }
+    if (resolvedIds.length) {
+      const placeholders = resolvedIds.map((_, i) => `$${i + 3}`).join(",");
+      await this.db.exec(
+        `UPDATE ops_unmatched_platform_records SET status='resolved', resolved_operator_id=$1, resolved_at=$2 WHERE unmatched_id IN (${placeholders})`,
+        [operatorId, this.now(), ...resolvedIds]
+      );
+    }
+    await this.audit("operator.platform_mapped", "operator", operatorId, null,
+      { platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, dates: [...dates] }, actorPersonId);
+    return { operator_id: operatorId, platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, dates: [...dates] };
+  }
+
+  // Commit a batch of confirmed {platform_operator_id, operator_id} decisions.
+  async commitPlatformMapping(body: RecordBody, actorPersonId: string) {
+    const platformAccountId = String(body.platform_account_id || "");
+    if (!(await this.db.one("SELECT platform_account_id FROM ops_platform_accounts WHERE platform_account_id = $1", [platformAccountId]))) {
+      throw new BadRequestException("platform_account_id does not exist.");
+    }
+    const mappings = Array.isArray(body.mappings) ? body.mappings : [];
+    const results: any[] = [];
+    for (const m of mappings as any[]) {
+      const platId = String(m.platform_operator_id || "").trim();
+      const opId = String(m.operator_id || "").trim();
+      if (!platId || !opId) { results.push({ platform_operator_id: platId, operator_id: opId, status: "error", reason: "platform_operator_id and operator_id are required" }); continue; }
+      try {
+        const r = await this.mapDriverToOperator(platformAccountId, platId, opId, actorPersonId);
+        results.push({ platform_operator_id: platId, operator_id: opId, status: "mapped", replayed: r.replayed });
+      } catch (error: any) {
+        results.push({ platform_operator_id: platId, operator_id: opId, status: "error", reason: String(error?.message || error).slice(0, 200) });
+      }
+    }
+    return {
+      platform_account_id: platformAccountId,
+      total: mappings.length,
+      mapped: results.filter((r) => r.status === "mapped").length,
+      errors: results.filter((r) => r.status === "error").length,
+      results
+    };
+  }
+
   async listIngestionRuns(recordDate?: string, dateFrom?: string, dateTo?: string) {
     if (dateFrom || dateTo) {
       const { from, to } = this.dateRange({ date_from: dateFrom, date_to: dateTo });

@@ -728,6 +728,177 @@ export class BatchImportService {
     return this.report(dryRun, rows);
   }
 
+  /* ------------------------ batch platform mapping -------------------------- */
+
+  // Per-platform column profiles map a report's real columns onto the canonical
+  // fields the matcher uses. The matcher itself is platform- and format-agnostic
+  // (sheet reading is shared); adding a platform = one profile, no matcher change.
+  // Canonical required fields: platform_operator_id, name, phone. email +
+  // vehicle_plate are optional strong keys.
+  private static readonly PLATFORM_REPORT_PROFILES: Record<string, Record<string, string[]>> = {
+    bolt: {
+      platform_operator_id: ["driver identifier"],
+      name: ["driver", "driver name", "name"],
+      phone: ["phone", "phone number", "msisdn", "mobile"],
+      email: ["email", "e mail"],
+      vehicle_plate: ["current vehicle", "vehicle", "plate", "registration"]
+    },
+    _default: {
+      platform_operator_id: ["platform operator id", "driver identifier", "driver uuid", "driver id", "courier id", "operator id"],
+      name: ["driver", "driver name", "courier", "name", "full name"],
+      phone: ["phone", "phone number", "msisdn", "mobile", "contact"],
+      email: ["email", "e mail"],
+      vehicle_plate: ["current vehicle", "vehicle", "plate", "registration", "reg"]
+    }
+  };
+
+  // Bolt's "Current vehicle" is "PLATE • Make Model" — take the plate token.
+  private platePart(value: unknown): string {
+    const first = String(value ?? "").split(/[•|]/)[0].trim();
+    return (first.split(/\s+/)[0] || first);
+  }
+  private normPlate(value: unknown): string {
+    return String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+  private phoneKey(raw: unknown): string {
+    const n = this.normalizePhone(String(raw ?? ""));
+    return n.phone || "";
+  }
+
+  // Preview-only: match each report row to an operator by phone (authoritative),
+  // then by two agreeing secondary keys (email + plate). Writes nothing — returns
+  // a per-row suggestion + tier for the admin to confirm/override/reject.
+  async previewPlatformMapping(body: Body): Promise<any> {
+    const platformAccountId = String(body.platform_account_id || "");
+    const accounts = await this.ops.listPlatformAccounts() as any[];
+    const account = accounts.find((a) => a.platform_account_id === platformAccountId);
+    if (!account) throw new BadRequestException("Choose a platform account first.");
+    const profile = BatchImportService.PLATFORM_REPORT_PROFILES[String(account.platform).toLowerCase()]
+      || BatchImportService.PLATFORM_REPORT_PROFILES._default;
+
+    // Resolve columns by EXACT normalized header match (not the fuzzy substring
+    // matcher the operator/vehicle importers use): a platform report has many
+    // look-alike columns ("Driver", "Driver identifier", "Average driver
+    // rating"), so "driver" must not swallow them all.
+    const parsed = this.readGrid(body, profile);
+    let records: any[];
+    if ("records" in parsed) {
+      records = parsed.records.map((r, i) => ({ _row: i + 2, ...r }));
+    } else {
+      const nh = (s: unknown) => String(s ?? "").replace(/^﻿/, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const headerNorm = parsed.header.map(nh);
+      const colOf = (aliases: string[]) => {
+        const wanted = aliases.map(nh);
+        for (let i = 0; i < headerNorm.length; i++) if (wanted.includes(headerNorm[i])) return i; // exact
+        for (let i = 0; i < headerNorm.length; i++) if (wanted.some((w) => headerNorm[i].startsWith(w + " "))) return i; // header starts with alias
+        return -1;
+      };
+      const cols: Record<string, number> = {};
+      for (const field of Object.keys(profile)) cols[field] = colOf(profile[field]);
+      if (cols.platform_operator_id < 0 || cols.name < 0 || cols.phone < 0) {
+        const missing = ["platform_operator_id", "name", "phone"].filter((f) => cols[f] < 0);
+        throw new BadRequestException(`This report is missing required column(s): ${missing.join(", ")}. A platform report needs a driver id, a name and a phone.`);
+      }
+      records = parsed.rows.map((cells, i) => {
+        const rec: any = { _row: parsed.firstDataRow + i };
+        for (const field of Object.keys(profile)) rec[field] = cols[field] >= 0 ? cells[cols[field]] : undefined;
+        return rec;
+      });
+    }
+
+    // Build the operator index from active riders joined to person + plate.
+    const roster = (await this.ops.matchRoster()).filter((o: any) => o.operator_status === "active");
+    const people = await this.foundationGet("/identity/v1/people");
+    const personById = new Map(people.map((p: any) => [p.person_id, p]));
+    const label = (operatorId: string) => {
+      const op = roster.find((o: any) => o.operator_id === operatorId);
+      const p = op ? personById.get(op.person_id) : null;
+      return (p && (p.display_name || p.legal_name)) || operatorId;
+    };
+    const phoneIdx = new Map<string, string[]>();
+    const emailIdx = new Map<string, string[]>();
+    const plateIdx = new Map<string, string[]>();
+    const add = (map: Map<string, string[]>, k: string, operatorId: string) => {
+      if (!k) return; if (!map.has(k)) map.set(k, []); if (!map.get(k)!.includes(operatorId)) map.get(k)!.push(operatorId);
+    };
+    for (const op of roster as any[]) {
+      const p: any = personById.get(op.person_id) || {};
+      add(phoneIdx, this.phoneKey(p.phone), op.operator_id);
+      add(emailIdx, p.email ? String(p.email).trim().toLowerCase() : "", op.operator_id);
+      add(plateIdx, op.vehicle_plate ? this.normPlate(op.vehicle_plate) : "", op.operator_id);
+    }
+    const regs = await this.ops.listPlatformRegistrations(platformAccountId) as any[];
+    const regByPlatId = new Map(regs.map((r) => [r.platform_operator_id, r.operator_id]));
+    const regByOp = new Map(regs.map((r) => [r.operator_id, r.platform_operator_id]));
+
+    const single = (ids: string[] | undefined) => (ids && ids.length === 1 ? ids[0] : null);
+    const rows: any[] = [];
+    for (const rec of records) {
+      const rowNo = Number((rec as any)._row);
+      const platId = String((rec as any).platform_operator_id || "").trim();
+      const name = String((rec as any).name || "").trim();
+      const rawPhone = String((rec as any).phone || "").trim();
+      const base: any = { row: rowNo, platform_operator_id: platId, name };
+      if (!platId || !name || !rawPhone) {
+        rows.push({ ...base, tier: "error", reason: `missing ${!platId ? "driver id" : !name ? "name" : "phone"}` });
+        continue;
+      }
+      const phone = this.phoneKey(rawPhone);
+      const email = (rec as any).email ? String((rec as any).email).trim().toLowerCase() : "";
+      const plate = (rec as any).vehicle_plate ? this.normPlate(this.platePart((rec as any).vehicle_plate)) : "";
+      const phoneOps = phone ? (phoneIdx.get(phone) || []) : [];
+      const emailOps = email ? (emailIdx.get(email) || []) : [];
+      const plateOps = plate ? (plateIdx.get(plate) || []) : [];
+      const phoneOp = single(phoneOps), emailOp = single(emailOps), plateOp = single(plateOps);
+      const matchedKeys: string[] = [];
+      let candidate: string | null = null;
+      let tier = "no_match";
+      let reason = "";
+      if (phoneOp) {
+        candidate = phoneOp;
+        matchedKeys.push("phone");
+        if (emailOp === phoneOp) matchedKeys.push("email");
+        if (plateOp === phoneOp) matchedKeys.push("plate");
+        const contra = (emailOp && emailOp !== phoneOp) || (plateOp && plateOp !== phoneOp);
+        tier = contra ? "confirm" : "auto";
+        reason = contra ? "phone matches one rider but plate/email another" : "phone match";
+      } else if (emailOp && plateOp && emailOp === plateOp) {
+        candidate = emailOp; matchedKeys.push("email", "plate"); tier = "auto"; reason = "email + plate agree";
+      } else if (emailOp || plateOp) {
+        candidate = emailOp || plateOp; matchedKeys.push(emailOp ? "email" : "plate"); tier = "confirm";
+        reason = (phoneOps.length > 1) ? "phone matches several riders; one secondary key" : "only one key matched (phone didn't)";
+      } else if (phoneOps.length > 1 || emailOps.length > 1 || plateOps.length > 1) {
+        tier = "confirm"; reason = "a key matches several riders";
+      } else {
+        tier = "no_match"; reason = "no phone/email/plate match";
+      }
+      // Overlay existing-registration state.
+      if (candidate) {
+        const idHolder = regByPlatId.get(platId);
+        const opCurrentId = regByOp.get(candidate);
+        if (idHolder === candidate && opCurrentId === platId) {
+          tier = "already"; reason = "already mapped";
+        } else if (idHolder && idHolder !== candidate) {
+          tier = "confirm"; reason = `this driver id is already mapped to ${label(idHolder)}`;
+        } else if (opCurrentId && opCurrentId !== platId) {
+          tier = "confirm"; reason = `${reason}; rider already mapped to a different id`;
+        }
+      }
+      rows.push({
+        ...base, phone: rawPhone, email: email || null, plate: plate || null,
+        suggested_operator_id: candidate, suggested_operator: candidate ? label(candidate) : null,
+        matched_keys: matchedKeys, tier, reason
+      });
+    }
+    const count = (t: string) => rows.filter((r) => r.tier === t).length;
+    return {
+      platform: account.platform,
+      platform_account_id: platformAccountId,
+      summary: { total: rows.length, auto: count("auto"), confirm: count("confirm"), no_match: count("no_match"), already: count("already"), error: count("error") },
+      rows
+    };
+  }
+
   private report(dryRun: boolean, rows: RowReport[]): ImportReport {
     return {
       dry_run: dryRun,

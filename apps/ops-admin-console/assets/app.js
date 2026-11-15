@@ -83,7 +83,9 @@ const el = Object.fromEntries(
     "platformDialog", "platformForm", "platformDialogContext", "platformDialogResult",
     "docDialog", "docForm", "docList", "docDialogTitle", "docDialogContext", "docDialogResult",
     "inventoryForm", "inventoryList", "inventoryVehicleSelect", "inventorySummaryCount",
-    "inventoryCategoryFilter", "inventoryStatusFilter", "inventorySearch", "inventoryFilterSummary"
+    "inventoryCategoryFilter", "inventoryStatusFilter", "inventorySearch", "inventoryFilterSummary",
+    "platformMapAccount", "platformMapFile", "platformMapPreview", "platformMapCommit",
+    "platformMapResult", "platformMapReport"
   ].map((id) => [id, document.getElementById(id)])
 );
 
@@ -518,6 +520,104 @@ function renderInventory(items, summary) {
     </tr>`;
   }).join("");
   el.inventoryList.innerHTML = `<table class="import-table"><thead><tr><th>Category</th><th>Identifier</th><th>Make / model</th><th>Status</th><th>On bike (VIN)</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+/* --------------------- Batch platform mapping --------------------- */
+let mappingPreview = null;
+const MAP_TIER = {
+  auto:    { label: "auto",      cls: "ok" },
+  confirm: { label: "confirm",   cls: "warn" },
+  no_match:{ label: "no match",  cls: "err" },
+  already: { label: "mapped",    cls: "skip" },
+  error:   { label: "error",     cls: "err" }
+};
+
+function populatePlatformMapAccounts() {
+  if (!el.platformMapAccount) return;
+  const prev = el.platformMapAccount.value;
+  // List every account — you can map operators to a platform whether or not its
+  // auto-ingest connector is currently active. Inactive ones are just flagged.
+  const accounts = state.platformAccounts || [];
+  el.platformMapAccount.innerHTML = accounts.length
+    ? accounts.map((a) => `<option value="${escapeHtml(a.platform_account_id)}">${escapeHtml(a.display_name || a.platform)}${a.is_active === false ? " · inactive" : ""}</option>`).join("")
+    : `<option value="">No platform accounts</option>`;
+  if (prev && accounts.some((a) => a.platform_account_id === prev)) el.platformMapAccount.value = prev;
+}
+
+function activeOperatorOptions(selectedId) {
+  const ops = state.operators.filter((o) => o.operator_status === "active")
+    .map((o) => ({ id: o.operator_id, name: nameForPerson(o.person_id) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return `<option value="">— skip —</option>` + ops.map((o) =>
+    `<option value="${escapeHtml(o.id)}" ${o.id === selectedId ? "selected" : ""}>${escapeHtml(o.name)}</option>`).join("");
+}
+
+function renderMappingPreview(preview) {
+  mappingPreview = preview;
+  const s = preview.summary;
+  el.platformMapResult.className = "import-summary ok";
+  el.platformMapResult.textContent = `${s.total} rows — ${s.auto} auto, ${s.confirm} to confirm, ${s.no_match} no match, ${s.already} already mapped${s.error ? `, ${s.error} error` : ""}.`;
+  const body = preview.rows.map((r, i) => {
+    const t = MAP_TIER[r.tier] || MAP_TIER.error;
+    const actionable = r.tier === "auto" || r.tier === "confirm" || r.tier === "no_match";
+    const opCell = actionable
+      ? `<select data-map-op="${i}">${activeOperatorOptions(r.suggested_operator_id || "")}</select>`
+      : `<span class="muted">${escapeHtml(r.suggested_operator || "—")}</span>`;
+    const tick = actionable ? `<input type="checkbox" data-map-tick="${i}" ${r.tier === "auto" ? "checked" : ""} />` : "";
+    const keys = (r.matched_keys && r.matched_keys.length) ? ` <small>[${escapeHtml(r.matched_keys.join("+"))}]</small>` : "";
+    return `<tr class="${t.cls}">
+      <td>${tick}</td>
+      <td><span class="map-tier ${t.cls}">${t.label}</span></td>
+      <td>${escapeHtml(r.name || "")}</td>
+      <td>${escapeHtml(r.phone || "")}</td>
+      <td>${escapeHtml(r.plate || "")}</td>
+      <td>${opCell}</td>
+      <td>${escapeHtml(r.reason || "")}${keys}</td>
+    </tr>`;
+  }).join("");
+  el.platformMapReport.innerHTML = `<table class="import-table"><thead><tr><th>Map</th><th>Match</th><th>Driver</th><th>Phone</th><th>Plate</th><th>Operator</th><th>Why</th></tr></thead><tbody>${body}</tbody></table>`;
+  el.platformMapCommit.disabled = !(s.auto + s.confirm + s.no_match);
+}
+
+async function runMappingPreview() {
+  const account = el.platformMapAccount.value;
+  const file = el.platformMapFile.files[0];
+  const resultEl = el.platformMapResult;
+  if (!account) { resultEl.className = "import-summary err"; resultEl.textContent = "Pick a platform account."; return; }
+  if (!file) { resultEl.className = "import-summary err"; resultEl.textContent = "Choose a report file."; return; }
+  if (file.size > 8 * 1024 * 1024) { resultEl.className = "import-summary err"; resultEl.textContent = "File is larger than 8MB."; return; }
+  resultEl.className = "import-summary"; resultEl.textContent = "Matching…";
+  el.platformMapCommit.disabled = true;
+  try {
+    const base64 = await new Promise((res, rej) => {
+      const reader = new FileReader();
+      reader.onload = () => res(String(reader.result).split(",")[1]);
+      reader.onerror = () => rej(new Error("Could not read the file."));
+      reader.readAsDataURL(file);
+    });
+    const preview = await ops("/ops/v1/platform-mapping/preview", { method: "POST", body: JSON.stringify({ platform_account_id: account, file_base64: base64 }) });
+    renderMappingPreview(preview);
+  } catch (error) { resultEl.className = "import-summary err"; resultEl.textContent = `✕ ${error.message}`; }
+}
+
+async function runMappingCommit() {
+  if (!mappingPreview) return;
+  const mappings = [];
+  mappingPreview.rows.forEach((r, i) => {
+    const tick = document.querySelector(`[data-map-tick="${i}"]`);
+    const sel = document.querySelector(`[data-map-op="${i}"]`);
+    if (tick && tick.checked && sel && sel.value) mappings.push({ platform_operator_id: r.platform_operator_id, operator_id: sel.value });
+  });
+  if (!mappings.length) { el.platformMapResult.className = "import-summary err"; el.platformMapResult.textContent = "Tick at least one row and choose its operator."; return; }
+  el.platformMapCommit.disabled = true;
+  el.platformMapResult.className = "import-summary"; el.platformMapResult.textContent = `Mapping ${mappings.length}…`;
+  try {
+    const res = await ops("/ops/v1/platform-mapping/commit", { method: "POST", body: JSON.stringify({ platform_account_id: mappingPreview.platform_account_id, mappings }) });
+    await refresh(`Mapped ${res.mapped} platform driver${res.mapped === 1 ? "" : "s"}.`);
+    await runMappingPreview(); // re-match so mapped rows now show as "mapped"
+    el.platformMapResult.className = "import-summary ok";
+    el.platformMapResult.textContent = `Mapped ${res.mapped} driver${res.mapped === 1 ? "" : "s"}${res.errors ? `, ${res.errors} error${res.errors === 1 ? "" : "s"}` : ""}.`;
+  } catch (error) { el.platformMapResult.className = "import-summary err"; el.platformMapResult.textContent = `✕ ${error.message}`; el.platformMapCommit.disabled = false; }
 }
 
 // The active operator currently holding a vehicle (the one-holder guard keeps this to one).
@@ -1706,6 +1806,7 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
   loadPerformancePanel().catch(showError);
   loadAttendance().catch(showError);
   loadInventory().catch(showError);
+  populatePlatformMapAccounts();
   setConnection("connected", "Live APIs connected");
   setNotice(rangeBanner ? describeRange() : message);
 }
@@ -1761,6 +1862,16 @@ el.inventoryForm?.addEventListener("submit", async (event) => {
     await loadInventory();
   } catch (error) { showError(error); }
 });
+el.platformMapPreview?.addEventListener("click", () => void runMappingPreview());
+el.platformMapCommit?.addEventListener("click", () => void runMappingCommit());
+el.platformMapFile?.addEventListener("change", () => {
+  // A fresh file invalidates a prior preview.
+  mappingPreview = null;
+  if (el.platformMapReport) el.platformMapReport.innerHTML = "";
+  if (el.platformMapResult) el.platformMapResult.textContent = "";
+  if (el.platformMapCommit) el.platformMapCommit.disabled = true;
+});
+
 el.inventoryList?.addEventListener("change", async (event) => {
   const sel = event.target.closest("[data-inv-status]");
   if (!sel) return;
