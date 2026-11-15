@@ -525,11 +525,12 @@ function renderInventory(items, summary) {
 /* --------------------- Batch platform mapping --------------------- */
 let mappingPreview = null;
 const MAP_TIER = {
-  auto:    { label: "auto",      cls: "ok" },
-  confirm: { label: "confirm",   cls: "warn" },
-  no_match:{ label: "no match",  cls: "err" },
-  already: { label: "mapped",    cls: "skip" },
-  error:   { label: "error",     cls: "err" }
+  auto:        { label: "auto",         cls: "ok" },
+  confirm:     { label: "confirm",      cls: "warn" },
+  no_operator: { label: "no operator",  cls: "warn" },
+  no_match:    { label: "no match",     cls: "err" },
+  already:     { label: "mapped",       cls: "skip" },
+  error:       { label: "error",        cls: "err" }
 };
 
 function populatePlatformMapAccounts() {
@@ -556,13 +557,17 @@ function renderMappingPreview(preview) {
   mappingPreview = preview;
   const s = preview.summary;
   el.platformMapResult.className = "import-summary ok";
-  el.platformMapResult.textContent = `${s.total} rows — ${s.auto} auto, ${s.confirm} to confirm, ${s.no_match} no match, ${s.already} already mapped${s.error ? `, ${s.error} error` : ""}.`;
+  const parts = [`${s.auto} auto`, `${s.confirm} to confirm`];
+  if (s.no_operator) parts.push(`${s.no_operator} need an operator record`);
+  parts.push(`${s.no_match} no match`, `${s.already} already mapped`);
+  if (s.error) parts.push(`${s.error} error`);
+  el.platformMapResult.textContent = `${s.total} rows — ${parts.join(", ")}.`;
   const body = preview.rows.map((r, i) => {
     const t = MAP_TIER[r.tier] || MAP_TIER.error;
     const actionable = r.tier === "auto" || r.tier === "confirm" || r.tier === "no_match";
     const opCell = actionable
       ? `<select data-map-op="${i}">${activeOperatorOptions(r.suggested_operator_id || "")}</select>`
-      : `<span class="muted">${escapeHtml(r.suggested_operator || "—")}</span>`;
+      : `<span class="muted">${escapeHtml(r.suggested_operator || r.person_match || "—")}</span>`;
     const tick = actionable ? `<input type="checkbox" data-map-tick="${i}" ${r.tier === "auto" ? "checked" : ""} />` : "";
     const keys = (r.matched_keys && r.matched_keys.length) ? ` <small>[${escapeHtml(r.matched_keys.join("+"))}]</small>` : "";
     return `<tr class="${t.cls}">

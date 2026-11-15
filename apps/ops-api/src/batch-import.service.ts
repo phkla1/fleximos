@@ -807,8 +807,10 @@ export class BatchImportService {
     }
 
     // Build the operator index from active riders joined to person + plate.
-    const roster = (await this.ops.matchRoster()).filter((o: any) => o.operator_status === "active");
+    const allOperators = await this.ops.matchRoster();
+    const roster = allOperators.filter((o: any) => o.operator_status === "active");
     const people = await this.foundationGet("/identity/v1/people");
+    const users = await this.foundationGet("/identity/v1/users").catch(() => [] as any[]);
     const personById = new Map(people.map((p: any) => [p.person_id, p]));
     const label = (operatorId: string) => {
       const op = roster.find((o: any) => o.operator_id === operatorId);
@@ -830,6 +832,24 @@ export class BatchImportService {
     const regs = await this.ops.listPlatformRegistrations(platformAccountId) as any[];
     const regByPlatId = new Map(regs.map((r) => [r.platform_operator_id, r.operator_id]));
     const regByOp = new Map(regs.map((r) => [r.operator_id, r.platform_operator_id]));
+
+    // Person-level indexes so a driver who matches a real PERSON who just isn't
+    // on the operator roster (the "has a login but no operator record" case) is
+    // explained, not shown as a blank no-match. Also track each person's operator
+    // record status and whether they hold an operator login.
+    const operatorStatusByPerson = new Map<string, string>();
+    for (const op of allOperators as any[]) operatorStatusByPerson.set(op.person_id, op.operator_status);
+    const operatorLoginPersons = new Set<string>(
+      (users as any[]).filter((u) => u.status === "active" && Array.isArray(u.roles) && u.roles.includes("operator")).map((u) => u.person_id)
+    );
+    const personPhoneIdx = new Map<string, any>();
+    const personEmailIdx = new Map<string, any>();
+    for (const p of people as any[]) {
+      if (String(p.global_status || "active") !== "active") continue;
+      const info = { person_id: p.person_id, name: p.display_name || p.legal_name || p.person_id };
+      const ph = this.phoneKey(p.phone); if (ph && !personPhoneIdx.has(ph)) personPhoneIdx.set(ph, info);
+      const em = p.email ? String(p.email).trim().toLowerCase() : ""; if (em && !personEmailIdx.has(em)) personEmailIdx.set(em, info);
+    }
 
     const single = (ids: string[] | undefined) => (ids && ids.length === 1 ? ids[0] : null);
     const rows: any[] = [];
@@ -884,9 +904,31 @@ export class BatchImportService {
           tier = "confirm"; reason = `${reason}; rider already mapped to a different id`;
         }
       }
+      // No operator matched — but does this driver match a real PERSON who just
+      // isn't on the operator roster? That's the common "login exists, operator
+      // record was never created" gap; surface it instead of a blank no-match.
+      let personMatch: any = null;
+      if (!candidate && tier === "no_match") {
+        const viaPhone = phone ? personPhoneIdx.get(phone) : null;
+        const viaEmail = email ? personEmailIdx.get(email) : null;
+        const person = viaPhone || viaEmail;
+        if (person) {
+          personMatch = person;
+          matchedKeys.push(viaPhone ? "phone·person" : "email·person");
+          const opStatus = operatorStatusByPerson.get(person.person_id);
+          tier = "no_operator";
+          if (opStatus) {
+            reason = `matches ${person.name}, whose operator record is ${opStatus} — reactivate it, then re-run`;
+          } else {
+            const hasLogin = operatorLoginPersons.has(person.person_id);
+            reason = `matches ${person.name}${hasLogin ? " (has an operator login)" : ""} — not on the operator roster yet. Add them as an operator, then re-run.`;
+          }
+        }
+      }
       rows.push({
         ...base, phone: rawPhone, email: email || null, plate: plate || null,
         suggested_operator_id: candidate, suggested_operator: candidate ? label(candidate) : null,
+        person_match: personMatch ? personMatch.name : null,
         matched_keys: matchedKeys, tier, reason
       });
     }
@@ -894,7 +936,7 @@ export class BatchImportService {
     return {
       platform: account.platform,
       platform_account_id: platformAccountId,
-      summary: { total: rows.length, auto: count("auto"), confirm: count("confirm"), no_match: count("no_match"), already: count("already"), error: count("error") },
+      summary: { total: rows.length, auto: count("auto"), confirm: count("confirm"), no_operator: count("no_operator"), no_match: count("no_match"), already: count("already"), error: count("error") },
       rows
     };
   }
