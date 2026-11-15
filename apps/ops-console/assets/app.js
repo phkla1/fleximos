@@ -71,8 +71,38 @@ let closeoutDetailOpen = false;
 const lagosToday = () => new Intl.DateTimeFormat("en-CA", {
   timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit"
 }).format(new Date());
-el.dateFrom.value = lagosToday();
+// First day of the current month in Lagos (used by the "This month" preset).
+const lagosMonthStart = () => `${lagosToday().slice(0, 7)}-01`;
+// The date n days before today (Lagos), by pure UTC date math so the browser's
+// own timezone can't shift it.
+const lagosDaysAgo = (n) => {
+  const [y, m, d] = lagosToday().split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - n);
+  return dt.toISOString().slice(0, 10);
+};
+// Open on the LAST 7 DAYS (today included): a supervisor signing in sees their
+// amoeba's recent activity/revenue — proof the system is live — rather than a
+// near-empty single day. The range presets (esp. "Today") make switching obvious.
+el.dateFrom.value = lagosDaysAgo(6);
 el.dateTo.value = lagosToday();
+
+// Light up whichever preset matches the current range (or none), so the active
+// window is clear and "Today" is visibly one click away.
+function markActiveQuickRange() {
+  const from = el.dateFrom.value, to = el.dateTo.value, today = lagosToday();
+  let active = "";
+  if (to === today) {
+    if (from === today) active = "today";
+    else if (from === lagosDaysAgo(6)) active = "7d";
+    else if (from === lagosMonthStart()) active = "month";
+  }
+  document.querySelectorAll("[data-quick-range]").forEach((b) => {
+    const on = b.dataset.quickRange === active;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+}
 
 /* ---------- helpers ---------- */
 
@@ -2082,8 +2112,9 @@ document.getElementById("closeoutGauge")?.addEventListener("click", () => {
 const describeRange = () => el.dateFrom.value === el.dateTo.value
   ? `Showing amoeba activity for ${el.dateTo.value}.`
   : `Showing amoeba activity from ${el.dateFrom.value} to ${el.dateTo.value}.`;
-el.dateFrom.addEventListener("change", () => refresh(undefined, { rangeBanner: true }).catch(showError));
-el.dateTo.addEventListener("change", () => refresh(undefined, { rangeBanner: true }).catch(showError));
+el.dateFrom.addEventListener("change", () => { markActiveQuickRange(); refresh(undefined, { rangeBanner: true }).catch(showError); });
+el.dateTo.addEventListener("change", () => { markActiveQuickRange(); refresh(undefined, { rangeBanner: true }).catch(showError); });
+markActiveQuickRange();
 
 el.fuelIssueForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2290,17 +2321,15 @@ document.addEventListener("click", async (event) => {
   }
   const quickRange = event.target.closest("[data-quick-range]");
   if (quickRange) {
-    const now = new Date(`${lagosToday()}T00:00:00`);
     let from = lagosToday();
-    if (quickRange.dataset.quickRange === "week") {
-      const monday = new Date(now);
-      monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-      from = monday.toISOString().slice(0, 10);
+    if (quickRange.dataset.quickRange === "7d") {
+      from = lagosDaysAgo(6);
     } else if (quickRange.dataset.quickRange === "month") {
-      from = `${lagosToday().slice(0, 8)}01`;
+      from = lagosMonthStart();
     }
     el.dateFrom.value = from;
     el.dateTo.value = lagosToday();
+    markActiveQuickRange();
     refresh(undefined, { rangeBanner: true }).catch(showError);
     return;
   }
