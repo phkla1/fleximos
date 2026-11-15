@@ -1719,6 +1719,88 @@ export class OpsService {
     return updated;
   }
 
+  // How many active facilities still have no coordinate and would be geocoded.
+  async pendingGeocodeCount(): Promise<number> {
+    const row = await this.db.one<any>(
+      "SELECT COUNT(*)::int AS n FROM ops_hospitals WHERE active = TRUE AND (lat IS NULL OR lng IS NULL)"
+    );
+    return Number(row?.n || 0);
+  }
+
+  // Background geocoder: resolve coordinates for ungeocoded active facilities via
+  // OpenStreetMap Nominatim. Deliberately polite — one request at a time, >=1s
+  // apart (Nominatim's usage policy), a generic User-Agent carrying no personal
+  // data, and a small per-run cap so a daily slot drains the backlog gradually
+  // rather than hammering the service. A lookup that fails or finds nothing
+  // leaves the row untouched (coords_quality 'failed') for a later retry or a
+  // hand-correction; a single failure never aborts the batch.
+  async geocodePendingHospitals(limit = Number(process.env.FLEXI_GEOCODE_BATCH || 25)):
+    Promise<{ received: number; upserted: number; rejected: number }> {
+    if (String(process.env.FLEXI_GEOCODE_ENABLED ?? "true") === "false") {
+      return { received: 0, upserted: 0, rejected: 0 };
+    }
+    const base = process.env.FLEXI_GEOCODE_URL || "https://nominatim.openstreetmap.org/search";
+    const candidates = await this.db.many<any>(
+      `SELECT hospital_id, name, address, lga, state FROM ops_hospitals
+       WHERE active = TRUE AND (lat IS NULL OR lng IS NULL)
+       ORDER BY updated_at ASC LIMIT $1`,
+      [Math.max(1, Math.min(Number(limit) || 25, 100))]
+    );
+    let requests = 0;
+    // One Nominatim freeform lookup. Every network call waits >=1.1s behind the
+    // previous one (the service's usage policy), counted across the whole batch
+    // so two-tier lookups stay polite too.
+    const lookup = async (query: string): Promise<any | null> => {
+      if (requests > 0) await new Promise((resolve) => setTimeout(resolve, 1100));
+      requests++;
+      const url = `${base}?format=jsonv2&limit=1&countrycodes=ng&q=${encodeURIComponent(query)}`;
+      const response = await fetch(url, {
+        headers: { "User-Agent": "FleximOS/1.0 (ops facilities geocoder)", "Accept": "application/json" },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) return null;
+      const hits: any[] = await response.json();
+      return Array.isArray(hits) && hits[0] ? hits[0] : null;
+    };
+    // Label the match by what OSM actually returned: an administrative boundary
+    // is an area (LGA centroid), a road/building/amenity is street-level.
+    const qualityOf = (hit: any): string => {
+      const cat = String(hit.category || hit.class || "").toLowerCase();
+      const type = String(hit.addresstype || hit.type || "").toLowerCase();
+      if (cat === "boundary" || ["administrative", "state", "county", "city", "town", "suburb", "village"].includes(type)) {
+        return "lga_centroid";
+      }
+      return "street";
+    };
+    let upserted = 0;
+    let rejected = 0;
+    for (const row of candidates) {
+      const lga = String(row.lga || "").trim();
+      const state = String(row.state || "Lagos").trim();
+      const address = String(row.address || "").trim();
+      try {
+        let hit: any = null;
+        // Tier 1: the full street address (best precision, often misses on messy
+        // Nigerian address lines). Tier 2: the LGA area centroid, which almost
+        // always resolves — same fallback the offline geocoder used.
+        if (address && lga) hit = await lookup([address, lga, state, "Nigeria"].join(", "));
+        if (!hit && lga) hit = await lookup([lga, state, "Nigeria"].join(", "));
+        const lat = hit ? Number(hit.lat) : NaN;
+        const lng = hit ? Number(hit.lon) : NaN;
+        if (!hit || !Number.isFinite(lat) || !Number.isFinite(lng)) { rejected++; continue; }
+        await this.updateHospital(
+          row.hospital_id,
+          { lat, lng, coords_quality: qualityOf(hit) },
+          "person_system"
+        );
+        upserted++;
+      } catch {
+        rejected++;
+      }
+    }
+    return { received: candidates.length, upserted, rejected };
+  }
+
   async mileageReconciliationsRange(
     filters: { record_date?: string; date_from?: string; date_to?: string },
     scope: OpsDataScope = {}

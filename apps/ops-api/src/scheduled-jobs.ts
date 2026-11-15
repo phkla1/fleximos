@@ -54,6 +54,7 @@ export const scheduledJobs: ScheduledJobDefinition[] = [
   job("daily-report-generate", "ReportingModule", "external_cron", "Daily 19:15 and on demand", "reports", 1800, 3, 300, "job/date/amoeba/revision", 60, [], ["manager", "admin"], "final"),
   job("top-performer-award", "CompensationModule", "external_cron", "Daily 05:00; previous day (settled)", "reports", 900, 3, 300, "job/date/amoeba", 1440, ["platform-ingest", "distance-ingest"], ["manager", "admin"], "final"),
   job("uber-token-refresh", "IngestModule", "external_cron", "Daily; before expiry margin", "credentials", 600, 4, 300, "job/date/account", 1440, [], ["admin"], "final"),
+  job("hospital-geocode", "FacilitiesModule", "external_cron", "Daily 03:45 and on demand", "geocode", 1800, 2, 600, "job/date", 1440, [], ["admin"], "final"),
   job("backup-postgres", "PlatformModule", "system_cron", "Daily 01:00", "backups", 3600, 3, 1800, "job/date", 1560, [], ["admin"], "final"),
   job("retention-housekeeping", "PlatformModule", "external_cron", "Daily 04:30", "housekeeping", 1800, 3, 600, "job/date", 1560, [], ["admin"], "final")
 ];

@@ -24,7 +24,8 @@ const els = Object.fromEntries([
   "pinDialog", "pinDialogTitle", "pinValue", "pinCopyButton",
   "flexiPointsConfigForm", "flexiPointsConfigSummary", "flexiPointsConn",
   "hospitalConn", "hospitalImportFile", "hospitalImportResult", "hospitalImportReport",
-  "hospitalSearch", "hospitalTypeFilter", "hospitalInactiveToggle", "hospitalCount", "hospitalRows"
+  "hospitalSearch", "hospitalTypeFilter", "hospitalInactiveToggle", "hospitalCount", "hospitalRows",
+  "hospitalGeocodeBtn"
 ].map((id) => [id, document.querySelector(`#${id}`)]));
 
 const params = new URLSearchParams(window.location.search);
@@ -544,6 +545,49 @@ async function loadHospitals() {
   }
   renderHospitalTypeOptions();
   renderHospitals();
+  updateGeocodeButton();
+}
+
+// Show "Geocode now (N pending)" only when active facilities still lack a
+// coordinate. The actual geocoding runs server-side (polite, rate-limited);
+// this button just queues a run and then refreshes as results land.
+function updateGeocodeButton() {
+  const btn = els.hospitalGeocodeBtn;
+  if (!btn) return;
+  const pending = state.hospitals.filter((h) => h.active !== false && (h.lat == null || h.lng == null)).length;
+  if (pending === 0 || btn.dataset.busy === "1") {
+    if (btn.dataset.busy !== "1") { btn.hidden = true; }
+    return;
+  }
+  btn.hidden = false;
+  btn.disabled = false;
+  btn.textContent = `📍 Geocode now (${pending} pending)`;
+}
+
+async function runGeocode() {
+  const btn = els.hospitalGeocodeBtn;
+  btn.dataset.busy = "1";
+  btn.disabled = true;
+  btn.textContent = "Geocoding…";
+  try {
+    const res = await opsApi("/ops/v1/hospitals/geocode", { method: "POST" });
+    if (!res.queued) { setNotice("Nothing to geocode — every active facility already has a coordinate."); }
+    else { setNotice(`Geocoding ${res.pending} facilit${res.pending === 1 ? "y" : "ies"} in the background — this can take a minute or two. Refreshing as results land.`); }
+    // Poll the pending count a few times so the map fills in without a manual reload.
+    let ticks = 0;
+    const poll = async () => {
+      ticks++;
+      await loadHospitals();
+      const { pending } = await opsApi("/ops/v1/hospitals/geocode/pending").catch(() => ({ pending: 0 }));
+      if (pending > 0 && ticks < 12) { setTimeout(poll, 5000); }
+      else { btn.dataset.busy = "0"; updateGeocodeButton(); }
+    };
+    setTimeout(poll, 4000);
+  } catch (error) {
+    btn.dataset.busy = "0";
+    setNotice(`Couldn't start geocoding: ${error.message}`);
+    updateGeocodeButton();
+  }
 }
 
 function renderHospitalTypeOptions() {
@@ -555,7 +599,7 @@ function renderHospitalTypeOptions() {
 }
 
 function coordBadge(q) {
-  const label = { street: "street", authoritative: "fixed", lga_centroid: "LGA area", failed: "not mapped" }[q] || q || "—";
+  const label = { street: "street", authoritative: "fixed", city: "approx", lga_centroid: "LGA area", failed: "not mapped" }[q] || q || "—";
   return `<span class="coord-badge ${escapeHtml(q || "failed")}">${escapeHtml(label)}</span>`;
 }
 
@@ -621,7 +665,8 @@ document.getElementById("hmo-facilities")?.addEventListener("click", (event) => 
     return;
   }
   const react = event.target.closest("[data-hosp-reactivate]");
-  if (react) { void setHospitalActive(react.dataset.hospReactivate, true); }
+  if (react) { void setHospitalActive(react.dataset.hospReactivate, true); return; }
+  if (event.target.closest("#hospitalGeocodeBtn")) { void runGeocode(); }
 });
 
 // A fresh file selection invalidates a prior dry-run, so re-lock Commit.

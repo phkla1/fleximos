@@ -63,6 +63,8 @@ export class SchedulerService {
     if (minute % 5 === 0) add("notification-dispatch");
     if (hour === 19 && minute === 15) add("daily-report-generate");
     if (hour === 4 && minute === 0) add("uber-token-refresh");
+    // Drain the facility-geocoding backlog overnight (polite, capped per run).
+    if (hour === 3 && minute === 45) add("hospital-geocode");
     // Closeout discipline: nudge supervisors mid-window, then (after the 04:00
     // window has closed) escalate any amoeba that never closed out yesterday.
     if (hour === 22 && minute === 0) add("closeout-reminder");

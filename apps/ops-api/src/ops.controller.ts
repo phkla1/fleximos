@@ -218,7 +218,41 @@ export class OpsController {
   async importHospitals(@Req() req: Request, @Body() body: Record<string, unknown>) {
     const actor = await this.auth(req);
     this.identity.requireSystemAdmin(actor);
-    return this.batchImport.importHospitals(body, actor.person_id);
+    const result = await this.batchImport.importHospitals(body, actor.person_id);
+    // After a committed import that left facilities without coordinates, kick off
+    // a background geocode so they appear on the map without a manual step.
+    if (body.dry_run === false && (await this.ops.pendingGeocodeCount()) > 0) {
+      await this.ops.enqueueScheduledJob("hospital-geocode", {
+        scheduler_trigger_id: `import_${actor.person_id}_${Date.now()}`
+      }, actor.person_id).catch(() => undefined);
+    }
+    return result;
+  }
+
+  @ApiTags("Hospitals")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Count facilities awaiting geocoding" })
+  @Get("ops/v1/hospitals/geocode/pending")
+  async pendingGeocode(@Req() req: Request) {
+    await this.auth(req);
+    return { pending: await this.ops.pendingGeocodeCount() };
+  }
+
+  @ApiTags("Hospitals")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Queue a background geocode run for facilities missing coordinates" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/hospitals/geocode")
+  async triggerGeocode(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    const pending = await this.ops.pendingGeocodeCount();
+    if (pending > 0) {
+      await this.ops.enqueueScheduledJob("hospital-geocode", {
+        scheduler_trigger_id: `manual_${actor.person_id}_${Date.now()}`
+      }, actor.person_id);
+    }
+    return { queued: pending > 0, pending };
   }
 
   @ApiTags("Hospitals")

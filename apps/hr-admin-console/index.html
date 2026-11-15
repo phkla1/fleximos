@@ -293,7 +293,7 @@
 
           <details class="management-panel" id="hospitalImportPanel">
             <summary>Import / refresh the directory</summary>
-            <p class="form-hint">The source sheet carries no coordinates, so run it through the one-time geocoder first (<code>tools/geocode-hospitals</code>) — it adds <strong>lat</strong>, <strong>lng</strong> and <strong>coords_quality</strong> columns (street-level where the address resolves, otherwise the LGA centroid). A facility with no coordinates still imports but will not plot on the maps until corrected.</p>
+            <p class="form-hint">You can import an address-only sheet (no <strong>lat</strong>/<strong>lng</strong> columns needed). Facilities without coordinates still import — they just won't plot on the maps yet. After a commit, coordinates are resolved automatically in the background; you can also run it any time with <strong>Geocode now</strong> below. If your sheet already carries <strong>lat</strong>, <strong>lng</strong> and <strong>coords_quality</strong>, those are kept as-is.</p>
             <div class="import-controls">
               <button type="button" class="ghost" data-template="hospitals">↓ Download CSV template</button>
               <label class="import-file">Choose sheet (.csv or .xlsx)<input type="file" id="hospitalImportFile" accept=".csv,.xlsx,text/csv" /></label>
@@ -310,6 +310,7 @@
             <input class="search" id="hospitalSearch" type="search" placeholder="Search name, address, LGA…" />
             <select id="hospitalTypeFilter" aria-label="Filter by type"><option value="">All types</option></select>
             <label class="toolbar-check"><input type="checkbox" id="hospitalInactiveToggle" /> Show deactivated</label>
+            <button type="button" class="ghost" id="hospitalGeocodeBtn" hidden></button>
             <span class="count-note" id="hospitalCount"></span>
           </div>
           <div class="table-wrap">

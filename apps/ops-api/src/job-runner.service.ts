@@ -103,6 +103,7 @@ export class JobRunnerService {
       for (const account of accounts) await this.connectors.fetchDaily(account, date);
       return { received: accounts.length, upserted: accounts.length, rejected: 0 };
     }
+    if (run.job_name === "hospital-geocode") return this.ops.geocodePendingHospitals();
     if (run.job_name === "top-performer-award") return this.topPerformer.settleAwards(date);
     if (run.job_name === "closeout-reminder") return this.chaseMissingCloseouts(date, "reminder");
     if (run.job_name === "closeout-escalation") return this.chaseMissingCloseouts(date, "escalation");
