@@ -268,6 +268,28 @@ function renderAccess() {
   }).join("") : `<tr><td colspan="7" class="empty">No access grants match this view.</td></tr>`;
 }
 
+// The site an amoeba is based at (M:N based-at links; many amoebas can share a
+// site, an amoeba is based at exactly one). Falls back to the legacy single
+// amoeba_id if the join isn't attached.
+function siteForAmoeba(amoebaId) {
+  return state.sites.find((s) => {
+    const based = (s.amoeba_ids && s.amoeba_ids.length) ? s.amoeba_ids : [s.amoeba_id].filter(Boolean);
+    return based.includes(amoebaId);
+  }) || null;
+}
+
+// The "Based at <site>" cell plus a compact move control: pick another active
+// site and Move. No "primary" concept — a move just rebases the amoeba.
+function basedAtCell(amoebaId) {
+  const current = siteForAmoeba(amoebaId);
+  const others = state.sites.filter((s) => s.status !== "archived" && s.site_id !== (current && current.site_id));
+  const label = current ? `<strong>${escapeHtml(current.name)}</strong>` : `<span class="muted">not based anywhere</span>`;
+  const mover = others.length
+    ? `<div class="amoeba-move-row"><select data-move-pick="${escapeHtml(amoebaId)}"><option value="">move to…</option>${optionList(others, (s) => s.site_id, (s) => s.name)}</select><button type="button" class="ghost tiny" data-move-amoeba="${escapeHtml(amoebaId)}">Move</button></div>`
+    : "";
+  return `<td class="amoeba-based-at">${label}${mover}</td>`;
+}
+
 function renderAmoebas() {
   const rows = state.amoebas.map((a) => ({ ...a, __status: a.status }));
   const shown = applyFilter("amoebas", rows, (a) => `${a.name} ${a.classification}`);
@@ -279,6 +301,7 @@ function renderAmoebas() {
         <td><input data-field="name" value="${escapeHtml(a.name)}" /></td>
         <td><select data-field="classification">${["operating", "shared_services", "investment"].map((v) => `<option value="${v}" ${v === a.classification ? "selected" : ""}>${v}</option>`).join("")}</select></td>
         <td><select data-field="supervisor_person_id">${supervisorOptions(a.supervisor_person_id || "")}</select></td>
+        <td class="muted">—</td>
         <td><select data-field="status">${statusOptions("amoeba", a.status)}</select></td>
         ${actionsCell("amoebas", id, a.status, { archive: true })}</tr>`;
     }
@@ -286,9 +309,10 @@ function renderAmoebas() {
       <td><strong>${escapeHtml(a.name)}</strong></td>
       <td>${escapeHtml(String(a.classification).replaceAll("_", " "))}</td>
       <td>${escapeHtml(a.supervisor_person_id ? personName(a.supervisor_person_id) : "Unassigned")}</td>
+      ${basedAtCell(id)}
       <td>${statusPill(a.status)}</td>
       ${actionsCell("amoebas", id, a.status, { archive: true })}</tr>`;
-  }).join("") : `<tr><td colspan="5" class="empty">No amoebas match this view.</td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="empty">No amoebas match this view.</td></tr>`;
 }
 
 function renderSites() {
@@ -865,6 +889,32 @@ document.addEventListener("click", async (event) => {
         setNotice("Sharing removed.");
       } catch (error) { setNotice(error.message, true); }
     });
+    return;
+  }
+
+  const moveAmoeba = event.target.closest("[data-move-amoeba]");
+  if (moveAmoeba) {
+    const amoebaId = moveAmoeba.dataset.moveAmoeba;
+    const pick = document.querySelector(`[data-move-pick="${CSS.escape(amoebaId)}"]`);
+    const siteId = pick?.value;
+    if (!siteId) { setNotice("Pick a site to move this amoeba to.", true); return; }
+    const site = state.sites.find((s) => s.site_id === siteId);
+    const beds = Number(site?.accommodation_capacity ?? 0);
+    const bedNote = beds
+      ? `Destination has ${beds} accommodation bed${beds === 1 ? "" : "s"} — check they fit any accommodated riders before you move.`
+      : "Destination has no accommodation beds — any accommodated riders would need housing elsewhere.";
+    askConfirm(
+      `Move ${amoebaName(amoebaId)} to ${site?.name || "this site"}?`,
+      `The amoeba's operators will be based at — and geofenced to — ${site?.name || "the new site"}. The site it leaves stays as an unoccupied location. ${bedNote}`,
+      "Move",
+      async () => {
+        try {
+          await api(`/amoeba/v1/amoebas/${amoebaId}/move-site`, { method: "POST", headers: { "Idempotency-Key": idempotencyKey("amoeba-move") }, body: JSON.stringify({ site_id: siteId }) });
+          await refresh();
+          setNotice(`${amoebaName(amoebaId)} is now based at ${site?.name || "the new site"}.`);
+        } catch (error) { setNotice(error.message, true); }
+      }
+    );
     return;
   }
 

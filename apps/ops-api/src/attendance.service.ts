@@ -16,7 +16,7 @@ function haversineMetres(lat1: number, lng1: number, lat2: number, lng2: number)
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a));
 }
 
-type ApprovedSite = { site_id: string; amoeba_id: string; name: string; gps_lat: number | null; gps_lng: number | null; alert_radius_m: number };
+type ApprovedSite = { site_id: string; amoeba_ids: string[]; name: string; gps_lat: number | null; gps_lng: number | null; alert_radius_m: number };
 
 // Operator daily check-in with GPS geofencing + mandatory supervisor approval
 // (resumption discipline, Tunji's attendance register). Approved locations are
@@ -61,7 +61,11 @@ export class AttendanceService {
       const payload: any = await response.json();
       const sites: ApprovedSite[] = (payload.data || payload || []).map((site: any) => ({
         site_id: site.site_id,
-        amoeba_id: site.amoeba_id,
+        // A site's amoebas are the ones based at it (M:N). Fall back to the legacy
+        // single amoeba_id only if the join wasn't attached.
+        amoeba_ids: (site.amoeba_ids && site.amoeba_ids.length)
+          ? site.amoeba_ids
+          : [site.amoeba_id].filter(Boolean),
         name: site.name,
         gps_lat: site.gps_lat ?? null,
         gps_lng: site.gps_lng ?? null,
@@ -78,7 +82,9 @@ export class AttendanceService {
     if (lat === null || lng === null) return { matched_site_id: null, matched_site_name: null, distance_m: null, geofence_ok: null };
     let best: { site: ApprovedSite; distance: number } | null = null;
     for (const site of sites) {
-      if (site.amoeba_id !== amoebaId || site.gps_lat === null || site.gps_lng === null) continue;
+      // Match the operator against every site its amoeba is based at (M:N), not a
+      // single owning amoeba — so a moved or site-sharing amoeba geofences right.
+      if (!site.amoeba_ids.includes(amoebaId) || site.gps_lat === null || site.gps_lng === null) continue;
       const distance = haversineMetres(lat, lng, site.gps_lat, site.gps_lng);
       if (!best || distance < best.distance) best = { site, distance };
     }

@@ -240,9 +240,15 @@ async function initDb() {
     -- capacities are deferred.
     ALTER TABLE amoeba_sites ADD COLUMN IF NOT EXISTS address TEXT;
     ALTER TABLE amoeba_sites ADD COLUMN IF NOT EXISTS accommodation_capacity INTEGER NOT NULL DEFAULT 0;
+    -- There is no "primary"/owning amoeba for a site: an amoeba is BASED AT a
+    -- site, many amoebas can be based at one site, and a site may have none.
+    -- amoeba_sites.amoeba_id is now only the (informational) creating amoeba and
+    -- may be NULL once every amoeba moves away. The based-at truth is the join
+    -- below. Geofencing and site-inheritance resolve through the join, not here.
+    ALTER TABLE amoeba_sites ALTER COLUMN amoeba_id DROP NOT NULL;
 
-    -- A site can serve more than one amoeba (M:N). amoeba_sites.amoeba_id remains
-    -- the site's PRIMARY amoeba; this join holds every amoeba it serves.
+    -- Which amoebas are based at a site (M:N). This is the source of truth for a
+    -- site's amoebas; amoeba_sites.amoeba_id is a legacy creator marker only.
     CREATE TABLE IF NOT EXISTS amoeba_site_links (
       amoeba_id TEXT NOT NULL REFERENCES amoebas(amoeba_id),
       site_id TEXT NOT NULL REFERENCES amoeba_sites(site_id),
@@ -1575,6 +1581,48 @@ async function handleAmoeba(req, res, parts) {
       await exec("UPDATE amoebas SET supervisor_person_id = $2, updated_at = $3 WHERE amoeba_id = $1", [id, updated.supervisor_person_id, updated.updated_at]);
       await addHistory("amoeba", id, auth.actor_person_id, "supervisor_assigned", { supervisor_person_id: body.supervisor_person_id });
       return { status: 200, body: updated };
+    });
+    return json(res, response.status, response.body);
+  }
+
+  // Move an amoeba to a different site: POST /amoebas/:id/move-site {site_id}.
+  // An amoeba is based at exactly one site, so this repoints its based-at link.
+  // No "primary amoeba" concept: the move is unrestricted, and a site left with
+  // no amoebas is simply unoccupied.
+  if (action === "move-site" && req.method === "POST") {
+    const key = await assertIdempotency(req, res);
+    if (!key) return;
+    const cached = await idempotentResponse(key);
+    if (cached) return json(res, cached.status, cached.body);
+    const body = await readBody(req);
+    const siteId = body.site_id;
+    if (!siteId) return error(res, 400, "validation_failed", "site_id is required.", [{ field: "site_id", reason: "required" }]);
+    const site = await one("SELECT * FROM amoeba_sites WHERE site_id = $1", [siteId]);
+    if (!site) return error(res, 400, "validation_failed", "Target site not found.", [{ field: "site_id", reason: "not_found" }]);
+    if (String(site.status || "active") !== "active") return error(res, 409, "site_inactive", "That site is not active.");
+    const response = await onceForIdempotency(key, async () => {
+      const timestamp = now();
+      const priorLinks = await many("SELECT site_id FROM amoeba_site_links WHERE amoeba_id = $1", [id]);
+      // Rebase: drop the amoeba's current based-at link(s) and add the target.
+      await exec("DELETE FROM amoeba_site_links WHERE amoeba_id = $1", [id]);
+      await exec(
+        `INSERT INTO amoeba_site_links (amoeba_id, site_id, is_primary, created_at, updated_at)
+         VALUES ($1, $2, FALSE, $3, $3) ON CONFLICT (amoeba_id, site_id) DO NOTHING`,
+        [id, siteId, timestamp]
+      );
+      // If this amoeba was a vacated site's stored creator and nobody else is
+      // based there now, clear the stale marker so the site reads as unoccupied.
+      for (const link of priorLinks) {
+        if (link.site_id === siteId) continue;
+        const remaining = await one("SELECT amoeba_id FROM amoeba_site_links WHERE site_id = $1 LIMIT 1", [link.site_id]);
+        await exec(
+          "UPDATE amoeba_sites SET amoeba_id = $2, updated_at = $3 WHERE site_id = $1 AND amoeba_id = $4",
+          [link.site_id, remaining ? remaining.amoeba_id : null, timestamp, id]
+        );
+      }
+      await addHistory("amoeba", id, auth.actor_person_id, "site_moved", { from: priorLinks.map((l) => l.site_id), to: siteId });
+      await addHistory("amoeba_site", siteId, auth.actor_person_id, "amoeba_based", { amoeba_id: id });
+      return { status: 200, body: { ...amoeba, site_id: siteId } };
     });
     return json(res, response.status, response.body);
   }
