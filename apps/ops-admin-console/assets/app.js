@@ -81,7 +81,9 @@ const el = Object.fromEntries(
     "cohortBoard", "cohortBoardUpdated",
     "accommodationList", "accommodationBedsSummary",
     "platformDialog", "platformForm", "platformDialogContext", "platformDialogResult",
-    "docDialog", "docForm", "docList", "docDialogTitle", "docDialogContext", "docDialogResult"
+    "docDialog", "docForm", "docList", "docDialogTitle", "docDialogContext", "docDialogResult",
+    "inventoryForm", "inventoryList", "inventoryVehicleSelect", "inventorySummaryCount",
+    "inventoryCategoryFilter", "inventoryStatusFilter", "inventorySearch", "inventoryFilterSummary"
   ].map((id) => [id, document.getElementById(id)])
 );
 
@@ -464,6 +466,58 @@ async function loadAttendance() {
       fromEl: el.attFrom, toEl: el.attTo, amoebaEl: el.attAmoeba, rowsEl: el.attendanceRows, summaryEl: el.attendanceSummary
     });
   } catch (error) { showError(error); }
+}
+
+/* -------------------------------- Inventory -------------------------------- */
+const INV_CATEGORY_LABEL = { battery: "Battery", charger: "Charger", part: "Part", other: "Other" };
+const INV_STATUSES = ["in_stock", "assigned", "faulty", "retired"];
+const INV_STATUS_LABEL = { in_stock: "In stock", assigned: "Assigned", faulty: "Faulty", retired: "Retired" };
+
+async function loadInventory() {
+  if (!el.inventoryList) return;
+  // The add-form's bike picker is drawn from the loaded fleet (VIN first, plate fallback).
+  if (el.inventoryVehicleSelect) {
+    const opts = (state.vehicles || [])
+      .filter((v) => v.tracker_device_id || v.plate)
+      .map((v) => `<option value="${escapeHtml(v.vehicle_id)}">${escapeHtml(v.tracker_device_id || v.plate)}${v.plate && v.tracker_device_id ? " · " + escapeHtml(v.plate) : ""}</option>`)
+      .join("");
+    el.inventoryVehicleSelect.innerHTML = `<option value="">— not fitted —</option>` + opts;
+  }
+  const params = new URLSearchParams();
+  if (el.inventoryCategoryFilter?.value) params.set("category", el.inventoryCategoryFilter.value);
+  if (el.inventoryStatusFilter?.value) params.set("status", el.inventoryStatusFilter.value);
+  if (el.inventorySearch?.value.trim()) params.set("q", el.inventorySearch.value.trim());
+  try {
+    const result = await ops(`/ops/v1/inventory?${params.toString()}`);
+    renderInventory(result.data || [], result.summary || []);
+  } catch (error) { showError(error); }
+}
+
+function renderInventory(items, summary) {
+  if (el.inventorySummaryCount) el.inventorySummaryCount.textContent = summary.reduce((n, s) => n + Number(s.n || 0), 0);
+  if (el.inventoryFilterSummary) {
+    el.inventoryFilterSummary.textContent = summary.length
+      ? summary.map((s) => `${INV_CATEGORY_LABEL[s.category] || s.category} · ${INV_STATUS_LABEL[s.status] || s.status}: ${s.n}`).join("   ·   ")
+      : "No inventory yet.";
+  }
+  if (!items.length) { el.inventoryList.innerHTML = `<p class="empty">No items match.</p>`; return; }
+  const rows = items.map((i) => {
+    const bike = i.vehicle_vin
+      ? `${escapeHtml(i.vehicle_vin)}${i.vehicle_plate ? " · " + escapeHtml(i.vehicle_plate) : ""}`
+      : `<span class="muted">—</span>`;
+    const statusSel = `<select data-inv-status="${escapeHtml(i.item_id)}">`
+      + INV_STATUSES.map((s) => `<option value="${s}" ${s === i.status ? "selected" : ""}>${INV_STATUS_LABEL[s]}</option>`).join("")
+      + `</select>`;
+    return `<tr>
+      <td>${escapeHtml(INV_CATEGORY_LABEL[i.category] || i.category)}</td>
+      <td>${escapeHtml(i.identifier || "—")}</td>
+      <td>${escapeHtml(i.make_model || "—")}</td>
+      <td>${statusSel}</td>
+      <td>${bike}</td>
+      <td>${escapeHtml(i.notes || "")}</td>
+    </tr>`;
+  }).join("");
+  el.inventoryList.innerHTML = `<table class="import-table"><thead><tr><th>Category</th><th>Identifier</th><th>Make / model</th><th>Status</th><th>On bike (VIN)</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 // The active operator currently holding a vehicle (the one-holder guard keeps this to one).
@@ -1651,6 +1705,7 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
   // so it reflects any new records without being part of the page-wide fetch.
   loadPerformancePanel().catch(showError);
   loadAttendance().catch(showError);
+  loadInventory().catch(showError);
   setConnection("connected", "Live APIs connected");
   setNotice(rangeBanner ? describeRange() : message);
 }
@@ -1692,6 +1747,29 @@ document.querySelectorAll("[data-perf-preset]").forEach((button) =>
   button.addEventListener("click", () => perfApplyPreset(button.dataset.perfPreset)));
 el.vehicleAmoebaFilter.addEventListener("change", render);
 el.vehicleSearch.addEventListener("input", render);
+el.inventoryCategoryFilter?.addEventListener("change", loadInventory);
+el.inventoryStatusFilter?.addEventListener("change", loadInventory);
+el.inventorySearch?.addEventListener("input", loadInventory);
+el.inventoryForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries([...new FormData(el.inventoryForm).entries()].map(([k, v]) => [k, String(v).trim()]));
+  if (!body.identifier && !body.make_model) { showError(new Error("Give the item an identifier or a make/model.")); return; }
+  try {
+    await ops("/ops/v1/inventory", { method: "POST", headers: { "Idempotency-Key": key("inventory") }, body: JSON.stringify(body) });
+    el.inventoryForm.reset();
+    setNotice("Inventory item added.");
+    await loadInventory();
+  } catch (error) { showError(error); }
+});
+el.inventoryList?.addEventListener("change", async (event) => {
+  const sel = event.target.closest("[data-inv-status]");
+  if (!sel) return;
+  try {
+    await ops(`/ops/v1/inventory/${sel.dataset.invStatus}`, { method: "PATCH", headers: { "Idempotency-Key": key("inv-status") }, body: JSON.stringify({ status: sel.value }) });
+    setNotice("Inventory status updated.");
+    await loadInventory();
+  } catch (error) { showError(error); }
+});
 el.operatorAmoebaFilter.addEventListener("change", render);
 el.operatorSearch.addEventListener("input", render);
 el.paceProfileForm.elements.vehicle_type.addEventListener("change", syncPaceProfileForm);
@@ -2661,13 +2739,18 @@ const IMPORT_TEMPLATES = {
   vehicles: {
     headers: ["plate", "vehicle_type", "make_model", "color", "powertrain", "tracker_provider", "vin", "amoeba", "assigned_operator", "status"],
     example: ["ABC-123-XY", "motorbike", "TankVolt T1", "Black", "ev", "tankvolt", "VIN0000000000001", "Island", "08030000001", "active"]
+  },
+  inventory: {
+    headers: ["category", "identifier", "make_model", "status", "vin", "site", "notes"],
+    example: ["battery", "BAT-000123", "3.5kWh pack", "assigned", "LB7KP2100TF000813", "Island hub", ""]
   }
 };
 
 const IMPORT_EL = {
   personnel: { file: "personnelImportFile", result: "personnelImportResult", report: "personnelImportReport" },
   operators: { file: "operatorImportFile", result: "operatorImportResult", report: "operatorImportReport" },
-  vehicles: { file: "vehicleImportFile", result: "vehicleImportResult", report: "vehicleImportReport" }
+  vehicles: { file: "vehicleImportFile", result: "vehicleImportResult", report: "vehicleImportReport" },
+  inventory: { file: "inventoryImportFile", result: "inventoryImportResult", report: "inventoryImportReport" }
 };
 
 function csvCell(value) {
@@ -2761,7 +2844,7 @@ document.getElementById("imports").addEventListener("click", (event) => {
 });
 
 // A fresh file selection invalidates a prior dry-run, so re-lock Commit.
-["personnel", "operators", "vehicles"].forEach((kind) => {
+["personnel", "operators", "vehicles", "inventory"].forEach((kind) => {
   document.getElementById(IMPORT_EL[kind].file).addEventListener("change", (event) => {
     const panel = event.target.closest("details");
     panel.querySelector('[data-mode="commit"]').disabled = true;

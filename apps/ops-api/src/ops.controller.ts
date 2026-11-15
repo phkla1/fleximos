@@ -682,6 +682,60 @@ export class OpsController {
     return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.updateVehicle(vehicleId, body));
   }
 
+  @ApiTags("Inventory")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "List inventory items (batteries, chargers, parts); filter category/status/q" })
+  @Get("ops/v1/inventory")
+  async listInventory(
+    @Req() req: Request,
+    @Query("category") category?: string,
+    @Query("status") status?: string,
+    @Query("q") q?: string
+  ) {
+    await this.auth(req);
+    return { data: await this.ops.listInventory({ category, status, q }), summary: await this.ops.inventorySummary() };
+  }
+
+  @ApiTags("Inventory")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Add an inventory item" })
+  @Post("ops/v1/inventory")
+  async createInventory(
+    @Req() req: Request,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.CREATED, () => this.ops.createInventoryItem(body, actor.person_id));
+  }
+
+  @ApiTags("Inventory")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Update an inventory item (status, assignment, notes)" })
+  @Patch("ops/v1/inventory/:itemId")
+  async updateInventory(
+    @Req() req: Request,
+    @Param("itemId") itemId: string,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.updateInventoryItem(itemId, body, actor.person_id));
+  }
+
+  @ApiTags("Imports")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Batch-import inventory items from a sheet (dry-run by default; set dry_run:false to commit)" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/imports/inventory")
+  async importInventory(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.batchImport.importInventory(body, actor.person_id);
+  }
+
   @ApiTags("Platform Accounts")
   @ApiBearerAuth()
   @Get("ops/v1/platform-accounts")

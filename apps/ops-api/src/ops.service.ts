@@ -1227,6 +1227,120 @@ export class OpsService {
     return updated;
   }
 
+  /* ------------------------------- inventory -------------------------------- */
+
+  private static readonly INVENTORY_CATEGORIES = ["battery", "charger", "part", "other"];
+  private static readonly INVENTORY_STATUSES = ["in_stock", "assigned", "faulty", "retired"];
+
+  private inventoryKey(category: string, identifier: string | null): string | null {
+    const id = String(identifier || "").trim().toLowerCase();
+    return id ? `${String(category).toLowerCase()}:${id}` : null;
+  }
+
+  async listInventory(filters: { category?: string; status?: string; q?: string } = {}) {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    if (filters.category) { params.push(String(filters.category).toLowerCase()); clauses.push(`i.category = $${params.length}`); }
+    if (filters.status) { params.push(String(filters.status).toLowerCase()); clauses.push(`i.status = $${params.length}`); }
+    if (filters.q) {
+      params.push(`%${String(filters.q).toLowerCase()}%`);
+      clauses.push(`(lower(COALESCE(i.identifier,'')) LIKE $${params.length} OR lower(COALESCE(i.make_model,'')) LIKE $${params.length} OR lower(COALESCE(i.notes,'')) LIKE $${params.length})`);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    // Join the linked vehicle so the UI can show the bike (VIN/plate) a battery
+    // or part is fitted to without a second round-trip.
+    return this.db.many(
+      `SELECT i.*, v.tracker_device_id AS vehicle_vin, v.plate AS vehicle_plate
+       FROM ops_inventory_items i
+       LEFT JOIN ops_vehicles v ON v.vehicle_id = i.assigned_vehicle_id
+       ${where}
+       ORDER BY i.category, i.status, i.created_at ASC`,
+      params
+    );
+  }
+
+  async inventorySummary() {
+    return this.db.many(
+      `SELECT category, status, COUNT(*)::int AS n FROM ops_inventory_items GROUP BY category, status ORDER BY category, status`
+    );
+  }
+
+  async createInventoryItem(body: RecordBody, actorPersonId = "person_system") {
+    const category = String(body.category || "").trim().toLowerCase();
+    if (!OpsService.INVENTORY_CATEGORIES.includes(category)) {
+      throw new BadRequestException(`category must be one of: ${OpsService.INVENTORY_CATEGORIES.join(", ")}.`);
+    }
+    const status = body.status ? String(body.status).trim().toLowerCase() : "in_stock";
+    if (!OpsService.INVENTORY_STATUSES.includes(status)) {
+      throw new BadRequestException(`status must be one of: ${OpsService.INVENTORY_STATUSES.join(", ")}.`);
+    }
+    const identifier = body.identifier ? String(body.identifier).trim() : null;
+    const key = this.inventoryKey(category, identifier);
+    if (key && await this.db.one("SELECT item_id FROM ops_inventory_items WHERE natural_key = $1", [key])) {
+      throw new ConflictException(`A ${category} with identifier "${identifier}" already exists.`);
+    }
+    if (body.assigned_vehicle_id && !await this.db.one("SELECT vehicle_id FROM ops_vehicles WHERE vehicle_id = $1", [body.assigned_vehicle_id])) {
+      throw new BadRequestException("assigned_vehicle_id does not match a known vehicle.");
+    }
+    const timestamp = this.now();
+    const item = {
+      item_id: this.id("inv"),
+      category,
+      identifier,
+      make_model: body.make_model ? String(body.make_model).trim() : null,
+      status,
+      assigned_vehicle_id: body.assigned_vehicle_id || null,
+      assigned_site_id: body.assigned_site_id || null,
+      notes: body.notes ? String(body.notes).trim() : null,
+      natural_key: key,
+      created_at: timestamp,
+      updated_at: timestamp
+    };
+    await this.db.exec(
+      `INSERT INTO ops_inventory_items
+        (item_id, category, identifier, make_model, status, assigned_vehicle_id,
+         assigned_site_id, notes, natural_key, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      Object.values(item)
+    );
+    await this.audit("inventory.created", "inventory_item", item.item_id, null, item, actorPersonId);
+    return item;
+  }
+
+  async updateInventoryItem(itemId: string, body: RecordBody, actorPersonId = "person_system") {
+    const current = await this.db.one<any>("SELECT * FROM ops_inventory_items WHERE item_id = $1", [itemId]);
+    if (!current) throw new NotFoundException("Inventory item not found.");
+    const updated = { ...current };
+    for (const key of ["make_model", "status", "assigned_vehicle_id", "assigned_site_id", "notes", "identifier"]) {
+      if (key in body) updated[key] = body[key] === "" ? null : body[key];
+    }
+    if (updated.status && !OpsService.INVENTORY_STATUSES.includes(String(updated.status).toLowerCase())) {
+      throw new BadRequestException(`status must be one of: ${OpsService.INVENTORY_STATUSES.join(", ")}.`);
+    }
+    if (updated.assigned_vehicle_id && !await this.db.one("SELECT vehicle_id FROM ops_vehicles WHERE vehicle_id = $1", [updated.assigned_vehicle_id])) {
+      throw new BadRequestException("assigned_vehicle_id does not match a known vehicle.");
+    }
+    // Keep the dedup key in step if the identifier changed.
+    if ("identifier" in body) {
+      const key = this.inventoryKey(current.category, updated.identifier);
+      if (key && key !== current.natural_key && await this.db.one("SELECT item_id FROM ops_inventory_items WHERE natural_key = $1 AND item_id <> $2", [key, itemId])) {
+        throw new ConflictException(`A ${current.category} with identifier "${updated.identifier}" already exists.`);
+      }
+      updated.natural_key = key;
+    }
+    updated.status = String(updated.status).toLowerCase();
+    updated.updated_at = this.now();
+    await this.db.exec(
+      `UPDATE ops_inventory_items SET identifier = $2, make_model = $3, status = $4,
+        assigned_vehicle_id = $5, assigned_site_id = $6, notes = $7, natural_key = $8, updated_at = $9
+       WHERE item_id = $1`,
+      [itemId, updated.identifier, updated.make_model, updated.status, updated.assigned_vehicle_id || null,
+       updated.assigned_site_id || null, updated.notes, updated.natural_key, updated.updated_at]
+    );
+    await this.audit("inventory.updated", "inventory_item", itemId, current, updated, actorPersonId);
+    return updated;
+  }
+
   async listPlatformAccounts() {
     return this.db.many("SELECT * FROM ops_platform_accounts ORDER BY created_at ASC");
   }

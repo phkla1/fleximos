@@ -141,6 +141,27 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       -- Postgres still permits many NULLs.
       ALTER TABLE ops_vehicles ALTER COLUMN plate DROP NOT NULL;
 
+      -- General inventory: the batteries, chargers and spare parts the vehicle
+      -- import deliberately skips. A battery is linked to the bike it powers by
+      -- VIN (assigned_vehicle_id → ops_vehicles) — we still track battery<->bike
+      -- custody here even though Tankvolt owns the physical pairing. identifier
+      -- is the serial/asset code; natural_key (category + lower(identifier))
+      -- makes a re-imported sheet upsert in place rather than duplicate.
+      CREATE TABLE IF NOT EXISTS ops_inventory_items (
+        item_id TEXT PRIMARY KEY,
+        category TEXT NOT NULL,
+        identifier TEXT,
+        make_model TEXT,
+        status TEXT NOT NULL DEFAULT 'in_stock',
+        assigned_vehicle_id TEXT REFERENCES ops_vehicles(vehicle_id),
+        assigned_site_id TEXT,
+        notes TEXT,
+        natural_key TEXT UNIQUE,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_inventory_category ON ops_inventory_items(category, status);
+
       CREATE TABLE IF NOT EXISTS ops_integration_health (
         integration_key TEXT PRIMARY KEY,
         status TEXT NOT NULL,

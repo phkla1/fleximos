@@ -23,6 +23,7 @@ type RowReport = {
   operator_id?: string;
   vehicle_id?: string;
   hospital_id?: string;
+  item_id?: string;
   initial_pin?: string;
   label?: string;
 };
@@ -629,6 +630,97 @@ export class BatchImportService {
           label,
           hospital_id: result.hospital_id
         });
+      } catch (error: any) {
+        rows.push({ row: rowNo, status: "error", reason: String(error?.message || error).slice(0, 200), label });
+      }
+    }
+    return this.report(dryRun, rows);
+  }
+
+  /* ------------------------------- inventory -------------------------------- */
+
+  // Batteries, chargers and spare parts — the lines the vehicle import skips. A
+  // row carrying a VIN links the item to that bike. Upserts by category+identifier
+  // so a refreshed stock sheet updates rather than duplicates.
+  private static readonly INVENTORY_SPEC: Record<string, string[]> = {
+    category: ["category", "kind", "item type", "class"],
+    identifier: ["identifier", "serial number", "serial", "asset code", "asset tag", "battery serial", "battery id", "sn"],
+    make_model: ["make model", "make", "model", "description", "item"],
+    status: ["status", "condition"],
+    vin: ["vin", "chassis", "vehicle vin", "bike vin", "assigned vehicle", "tracker id", "device id"],
+    site: ["site", "location", "warehouse", "store"],
+    notes: ["notes", "remarks", "remark", "comment", "comments"]
+  };
+
+  private inventoryCategory(value: string): string {
+    const n = this.norm(value);
+    if (!n) return "";
+    const map: Record<string, string> = {
+      battery: "battery", charger: "charger", "charging station": "charger", "swap station": "charger",
+      part: "part", "spare part": "part", spare: "part", other: "other"
+    };
+    if (map[n]) return map[n];
+    if (n.includes("batt")) return "battery";
+    if (n.includes("charg")) return "charger";
+    if (n.includes("part") || n.includes("spare")) return "part";
+    return "other";
+  }
+
+  async importInventory(body: Body, actorPersonId: string): Promise<ImportReport> {
+    const dryRun = body.dry_run !== false;
+    const parsed = this.readGrid(body, BatchImportService.INVENTORY_SPEC);
+    const records = "records" in parsed
+      ? parsed.records.map((r, i) => ({ _row: i + 2, ...r }))
+      : this.toRecords(parsed.header, parsed.rows, BatchImportService.INVENTORY_SPEC, parsed.firstDataRow);
+
+    const vehicles = await this.ops.listVehicles({ unrestricted: true });
+    const vinToVehicle = new Map<string, string>();
+    for (const v of vehicles as any[]) {
+      const vin = this.norm(v.tracker_device_id);
+      if (vin) vinToVehicle.set(vin, v.vehicle_id);
+    }
+    const existing = await this.ops.listInventory({});
+    const keySet = new Set((existing as any[]).map((i) => i.natural_key).filter(Boolean));
+
+    const rows: RowReport[] = [];
+    for (const rec of records) {
+      const rowNo = Number(rec._row);
+      const category = this.inventoryCategory(String(rec.category || ""));
+      const identifier = rec.identifier != null ? String(rec.identifier).trim() : "";
+      const label = identifier || String(rec.make_model || category || "—");
+      const fail = (reason: string) => rows.push({ row: rowNo, status: "error" as Verdict, reason, label });
+
+      if (!category) { fail("missing category (battery/charger/part/other)"); continue; }
+      // Need something to identify the item — an identifier or at least a make/model.
+      if (!identifier && !rec.make_model) { fail("needs an identifier or a make/model"); continue; }
+
+      let assignedVehicleId: string | null = null;
+      const vin = rec.vin != null ? String(rec.vin).trim() : "";
+      if (vin) {
+        assignedVehicleId = vinToVehicle.get(this.norm(vin)) || null;
+        if (!assignedVehicleId) { fail(`unknown VIN '${vin}'`); continue; }
+      }
+
+      const key = identifier ? `${category}:${identifier.toLowerCase()}` : null;
+      if (key && keySet.has(key)) {
+        rows.push({ row: rowNo, status: "skip", reason: "already imported", label });
+        continue;
+      }
+      // A VIN-linked item is in service unless the sheet says otherwise.
+      const status = rec.status ? String(rec.status).trim().toLowerCase() : (assignedVehicleId ? "assigned" : "in_stock");
+
+      if (dryRun) {
+        rows.push({ row: rowNo, status: "create", reason: assignedVehicleId ? `${category} → linked to a bike` : category, label });
+        continue;
+      }
+      try {
+        const item: any = await this.ops.createInventoryItem({
+          category, identifier: identifier || null, make_model: rec.make_model || null,
+          status, assigned_vehicle_id: assignedVehicleId, assigned_site_id: rec.site || null,
+          notes: rec.notes || null
+        }, actorPersonId);
+        if (key) keySet.add(key);
+        rows.push({ row: rowNo, status: "create", label, item_id: item.item_id });
       } catch (error: any) {
         rows.push({ row: rowNo, status: "error", reason: String(error?.message || error).slice(0, 200), label });
       }
