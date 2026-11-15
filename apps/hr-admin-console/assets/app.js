@@ -40,6 +40,9 @@ const token = () => els.apiToken.value;
 const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const idempotencyKey = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const cleanOptional = (value) => (value === "" ? null : value);
+// Normalise a pasted coordinate to ~6 decimal places (≈0.11 m) — plenty, and
+// keeps a 16-digit Google Maps paste tidy. Blank stays blank.
+const round6 = (value) => (value == null || value === "" ? value : Math.round(Number(value) * 1e6) / 1e6);
 
 function setNotice(message, isError = false) {
   els.notice.textContent = message;
@@ -133,7 +136,13 @@ function supervisorOptions(selectedId = "") {
 function renderOptions() {
   const people = optionList(state.people, (p) => p.person_id, (p) => p.display_name);
   els.amoebaForm.elements.supervisor_person_id.innerHTML = supervisorOptions("");
-  els.userForm.elements.person_id.innerHTML = people;
+  // A person can have only one active login, so disable (and flag) anyone who
+  // already has one in the new-user picker — it's clearer than the 409 on submit.
+  const loggedInPersonIds = new Set(state.users.filter((u) => u.status === "active").map((u) => u.person_id));
+  els.userForm.elements.person_id.innerHTML = state.people.map((p) => {
+    const taken = loggedInPersonIds.has(p.person_id);
+    return `<option value="${escapeHtml(p.person_id)}"${taken ? " disabled" : ""}>${escapeHtml(p.display_name)}${taken ? " — already has a login" : ""}</option>`;
+  }).join("");
   els.roleAssignmentForm.elements.person_id.innerHTML = people;
   els.siteForm.elements.amoeba_id.innerHTML = optionList(state.amoebas.filter((a) => !assignedAmoebaIdSet().has(a.amoeba_id) && a.status !== "archived"), (a) => a.amoeba_id, (a) => a.name);
   renderAssignmentScopeOptions();
@@ -292,7 +301,7 @@ function renderSites() {
       return `<tr data-row="sites:${escapeHtml(id)}">
         <td><input data-field="name" value="${escapeHtml(s.name)}" /><input data-field="address" value="${escapeHtml(s.address ?? "")}" placeholder="address" /></td>
         <td><select data-field="amoeba_id">${optionList(state.amoebas.filter((a) => a.amoeba_id === s.amoeba_id || (!assigned.has(a.amoeba_id) && a.status !== "archived")), (a) => a.amoeba_id, (a) => a.name, s.amoeba_id)}</select></td>
-        <td class="gps-edit"><input data-field="gps_lat" type="number" step="0.000001" value="${escapeHtml(s.gps_lat ?? "")}" placeholder="lat" /><input data-field="gps_lng" type="number" step="0.000001" value="${escapeHtml(s.gps_lng ?? "")}" placeholder="lng" /></td>
+        <td class="gps-edit"><input data-field="gps_lat" type="number" step="any" value="${escapeHtml(s.gps_lat ?? "")}" placeholder="lat" /><input data-field="gps_lng" type="number" step="any" value="${escapeHtml(s.gps_lng ?? "")}" placeholder="lng" /></td>
         <td><input data-field="alert_radius_m" type="number" min="1" value="${escapeHtml(s.alert_radius_m)}" /></td>
         <td><input data-field="accommodation_capacity" type="number" min="0" value="${escapeHtml(s.accommodation_capacity ?? 0)}" /></td>
         <td><input data-field="is_primary" type="checkbox" ${s.is_primary ? "checked" : ""} /></td>
@@ -661,7 +670,7 @@ bindCreate(els.roleAssignmentForm, "/identity/v1/role-assignments", "role-assign
 bindCreate(els.amoebaForm, "/amoeba/v1/amoebas", "amoeba", (b) => { if (!b.supervisor_person_id) delete b.supervisor_person_id; return b; }, "Amoeba");
 bindCreate(els.siteForm, "/amoeba/v1/sites", "site", (b, form) => {
   b.is_primary = form.elements.is_primary.checked;
-  b.gps_lat = cleanOptional(b.gps_lat); b.gps_lng = cleanOptional(b.gps_lng); b.alert_radius_m = Number(b.alert_radius_m);
+  b.gps_lat = round6(cleanOptional(b.gps_lat)); b.gps_lng = round6(cleanOptional(b.gps_lng)); b.alert_radius_m = Number(b.alert_radius_m);
   b.address = cleanOptional(b.address); b.accommodation_capacity = Number(b.accommodation_capacity || 0);
   return b;
 }, "Site");
@@ -721,7 +730,7 @@ const SAVE = {
   },
   sites: async (id, row) => {
     const b = rowBody(row, ["name", "amoeba_id", "gps_lat", "gps_lng", "alert_radius_m", "address", "accommodation_capacity", "is_primary", "status"]);
-    b.gps_lat = cleanOptional(b.gps_lat); b.gps_lng = cleanOptional(b.gps_lng); b.alert_radius_m = Number(b.alert_radius_m);
+    b.gps_lat = round6(cleanOptional(b.gps_lat)); b.gps_lng = round6(cleanOptional(b.gps_lng)); b.alert_radius_m = Number(b.alert_radius_m);
     b.address = cleanOptional(b.address); b.accommodation_capacity = Number(b.accommodation_capacity || 0);
     await api(`/amoeba/v1/sites/${id}`, { method: "PATCH", headers: { "Idempotency-Key": idempotencyKey("site-update") }, body: JSON.stringify(b) });
     return "Site updated.";

@@ -111,7 +111,7 @@
                   <label><input type="checkbox" name="roles" value="manager" /> Manager</label>
                   <label><input type="checkbox" name="roles" value="finance" /> Finance</label>
                   <label><input type="checkbox" name="roles" value="supervisor" /> Supervisor</label>
-                  <label><input type="checkbox" name="roles" value="operator" checked /> Operator</label>
+                  <label><input type="checkbox" name="roles" value="operator" /> Operator</label>
                 </fieldset>
                 <button type="submit">Create user</button>
               </form>
@@ -231,8 +231,8 @@
               <form id="siteForm" class="create-form">
                 <label>Amoeba <select name="amoeba_id" required></select></label>
                 <label>Name <input name="name" required /></label>
-                <label>Latitude <input name="gps_lat" type="number" step="0.000001" /></label>
-                <label>Longitude <input name="gps_lng" type="number" step="0.000001" /></label>
+                <label>Latitude <input name="gps_lat" type="number" step="any" placeholder="paste from Google Maps" /></label>
+                <label>Longitude <input name="gps_lng" type="number" step="any" placeholder="paste from Google Maps" /></label>
                 <label>Radius (m) <input name="alert_radius_m" type="number" min="1" value="1000" required /></label>
                 <label>Address <input name="address" /></label>
                 <label>Accommodation beds <input name="accommodation_capacity" type="number" min="0" value="0" /></label>
