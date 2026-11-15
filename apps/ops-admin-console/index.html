@@ -344,7 +344,22 @@
         </div>
         <p class="section-intro">Load the existing roster and fleet from a spreadsheet. Download the template, fill it in, then <strong>Preview</strong> to see exactly what each row would do before you <strong>Commit</strong>. Previewing changes nothing; a committed row that already exists is skipped, so a sheet can be re-run safely.</p>
 
-        <details class="management-panel" id="operatorImportPanel" open>
+        <details class="management-panel" id="personnelImportPanel" open>
+          <summary>Import personnel (staff)</summary>
+          <p class="form-hint">Each row creates an Identity <strong>person</strong> only — their login and roles are still granted by hand in the HR console. The <strong>display name</strong> is generated (full first name + the surname's initial, e.g. <em>Nike Omese → NikeO</em>); don't put it in the sheet. Phones are normalised to +234 (a leading 0 stripped by Excel is fine). A row is skipped if the person already exists (matched by phone, then NIN).</p>
+          <div class="import-controls">
+            <button type="button" class="ghost" data-template="personnel">↓ Download CSV template</button>
+            <label class="import-file">Choose sheet (.csv or .xlsx)<input type="file" id="personnelImportFile" accept=".csv,.xlsx,text/csv" /></label>
+            <div class="import-actions">
+              <button type="button" data-import="personnel" data-mode="preview">Preview (dry-run)</button>
+              <button type="button" data-import="personnel" data-mode="commit" disabled>Commit import</button>
+            </div>
+          </div>
+          <p id="personnelImportResult" class="import-summary"></p>
+          <div id="personnelImportReport" class="import-report"></div>
+        </details>
+
+        <details class="management-panel" id="operatorImportPanel">
           <summary>Import operators</summary>
           <p class="form-hint">Each row creates an Identity person + operator-role login (a sign-in PIN is issued and shown in the result for you to hand out) and an operator record. <strong>Amoeba</strong> and <strong>Site</strong> are matched by name. A <strong>start_date</strong> inside the ramp window places the rider at the correct ramp day; an older date means a steady-state (veteran) target. A row is skipped if the person already has an operator record (matched by phone, then NIN).</p>
           <div class="import-controls">

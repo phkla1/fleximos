@@ -519,6 +519,70 @@ export class BatchImportService {
   // the broad "provider" needle for the name would otherwise swallow the
   // "Provider Type" and "Provider's Address" columns. So the specific columns are
   // listed first and the catch-all name is last.
+  // Staff/personnel import: creates Identity people only (login + roles are still
+  // granted by hand in the HR console). display_name is generated, never taken
+  // from the sheet.
+  private static readonly PERSONNEL_SPEC: Record<string, string[]> = {
+    legal_name: ["full name", "name", "legal name", "staff name", "full names"],
+    phone: ["phone", "msisdn", "mobile", "phone number", "contact"],
+    nin: ["nin", "national id"],
+    email: ["email", "e mail"]
+  };
+
+  // Display name = full first name + the first letter of the surname, capitalised.
+  // "Nike Omese" -> "NikeO"; a single-word name -> that name, capitalised.
+  private displayNameFrom(fullName: string): string {
+    const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "";
+    const first = parts[0];
+    const firstCap = first.charAt(0).toUpperCase() + first.slice(1);
+    return parts.length === 1 ? firstCap : firstCap + parts[parts.length - 1].charAt(0).toUpperCase();
+  }
+
+  async importPersonnel(body: Body, actorPersonId: string): Promise<ImportReport> {
+    const dryRun = body.dry_run !== false;
+    const parsed = this.readGrid(body, BatchImportService.PERSONNEL_SPEC);
+    const records = "records" in parsed
+      ? parsed.records.map((r, i) => ({ _row: i + 2, ...r }))
+      : this.toRecords(parsed.header, parsed.rows, BatchImportService.PERSONNEL_SPEC, parsed.firstDataRow);
+    const people = await this.foundationGet("/identity/v1/people");
+    const findPerson = (phone?: string, nin?: string) =>
+      people.find((p: any) => (phone && p.phone === phone) || (nin && p.nin && String(p.nin) === String(nin)));
+    const rows: RowReport[] = [];
+    for (const rec of records) {
+      const rowNo = Number(rec._row);
+      const legalName = String(rec.legal_name || "").trim();
+      const displayName = this.displayNameFrom(legalName);
+      const label = displayName || legalName || "—";
+      const fail = (reason: string) => rows.push({ row: rowNo, status: "error" as Verdict, reason, label });
+      if (!legalName) { fail("missing name"); continue; }
+      let phone: string | undefined;
+      if (rec.phone != null && String(rec.phone).trim() !== "") {
+        const n = this.normalizePhone(String(rec.phone));
+        if (n.error) { fail(n.error); continue; }
+        phone = n.phone;
+      }
+      const nin = rec.nin ? String(rec.nin).trim() : undefined;
+      if (nin && !/^\d{11}$/.test(nin)) { fail("NIN must be 11 digits"); continue; }
+      const email = rec.email ? String(rec.email).trim().toLowerCase() : undefined;
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail("invalid email"); continue; }
+      const existing = findPerson(phone, nin);
+      if (existing) {
+        rows.push({ row: rowNo, status: "skip", reason: "person already exists", label, person_id: existing.person_id });
+        continue;
+      }
+      if (dryRun) { rows.push({ row: rowNo, status: "create", reason: `display name → ${displayName}`, label }); continue; }
+      try {
+        const person = await this.foundationPost("/identity/v1/people", this.idemKey("person"), {
+          display_name: displayName, legal_name: legalName, phone, email, nin, global_status: "active"
+        });
+        people.push(person);
+        rows.push({ row: rowNo, status: "create", label, person_id: person.person_id });
+      } catch (error: any) { fail(String(error?.message || error).slice(0, 200)); }
+    }
+    return this.report(dryRun, rows);
+  }
+
   private static readonly HOSPITAL_SPEC: Record<string, string[]> = {
     provider_type: ["provider type", "facility type", "type", "category"],
     address: ["address"],

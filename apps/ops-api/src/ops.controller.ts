@@ -179,6 +179,17 @@ export class OpsController {
 
   @ApiTags("Imports")
   @ApiBearerAuth()
+  @ApiOperation({ summary: "Batch-import personnel/staff (people only; dry-run by default)" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/imports/personnel")
+  async importPersonnel(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.batchImport.importPersonnel(body, actor.person_id);
+  }
+
+  @ApiTags("Imports")
+  @ApiBearerAuth()
   @ApiOperation({ summary: "Batch-import operators from a sheet (dry-run by default; set dry_run:false to commit)" })
   @HttpCode(HttpStatus.OK)
   @Post("ops/v1/imports/operators")

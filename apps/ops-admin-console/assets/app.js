@@ -2650,6 +2650,10 @@ el.docDialog.addEventListener("click", async (event) => {
 // CSV templates: the exact headers the importer maps, plus one illustrative row.
 // Kept in step with batch-import.service.ts OPERATOR_SPEC / VEHICLE_SPEC.
 const IMPORT_TEMPLATES = {
+  personnel: {
+    headers: ["full_name", "phone", "nin", "email"],
+    example: ["Nike Omese", "08030000001", "12345678901", "nike@fleximotion.online"]
+  },
   operators: {
     headers: ["full_name", "phone", "nin", "email", "operator_type", "amoeba", "site", "operator_class", "start_date", "daily_revenue_target_ngn", "vehicle_plate", "status"],
     example: ["Ada Obi", "08030000001", "12345678901", "ada@example.com", "rider", "Island", "Lekki Awudu Ekpegha", "rider", "2026-10-20", "", "", "active"]
@@ -2661,6 +2665,7 @@ const IMPORT_TEMPLATES = {
 };
 
 const IMPORT_EL = {
+  personnel: { file: "personnelImportFile", result: "personnelImportResult", report: "personnelImportReport" },
   operators: { file: "operatorImportFile", result: "operatorImportResult", report: "operatorImportReport" },
   vehicles: { file: "vehicleImportFile", result: "vehicleImportResult", report: "vehicleImportReport" }
 };
@@ -2756,7 +2761,7 @@ document.getElementById("imports").addEventListener("click", (event) => {
 });
 
 // A fresh file selection invalidates a prior dry-run, so re-lock Commit.
-["operators", "vehicles"].forEach((kind) => {
+["personnel", "operators", "vehicles"].forEach((kind) => {
   document.getElementById(IMPORT_EL[kind].file).addEventListener("change", (event) => {
     const panel = event.target.closest("details");
     panel.querySelector('[data-mode="commit"]').disabled = true;
