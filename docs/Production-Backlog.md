@@ -4,15 +4,15 @@ Improvements captured from real use, starting with the first onboarding sessions
 
 | # | Title | Raised | Status |
 |---|---|---|---|
-| 1 | Batch upload for personnel (staff) | 2026-11-14 | open |
-| 2 | Warn in "new user" dialog when the person already has a login | 2026-11-14 | open |
-| 3 | Sites lat/lng reject high-precision coords from Google Maps | 2026-11-14 | open |
+| 1 | Batch upload for personnel (staff) | 2026-11-14 | done ✅ |
+| 2 | Warn in "new user" dialog when the person already has a login | 2026-11-14 | done ✅ |
+| 3 | Sites lat/lng reject high-precision coords from Google Maps | 2026-11-14 | done ✅ |
 | 4 | Fold hospital geocoding into the importer (background) | 2026-11-14 | open |
-| 5 | Speedaf pull crash takes down ops-api (unhandled rejection) | 2026-11-14 | open |
+| 5 | Speedaf pull crash takes down ops-api (unhandled rejection) | 2026-11-14 | done ✅ |
 | 6 | Inventory management (batteries, chargers, parts) | 2026-11-14 | open |
-| 7 | Align DestinyO email to the username convention (deferred) | 2026-11-14 | open |
+| 7 | Align DestinyO email to the username convention (deferred) | 2026-11-14 | done ✅ |
 | 8 | No obvious way to move an amoeba from one site to another | 2026-11-14 | open |
-| 9 | Staff users carry an unneeded `operator` role | 2026-11-14 | open |
+| 9 | Staff users carry an unneeded `operator` role | 2026-11-14 | done ✅ |
 
 ---
 
