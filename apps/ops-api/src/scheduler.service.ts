@@ -40,7 +40,9 @@ export class SchedulerService {
       recordDate: dateOverride || recordDate
     });
 
-    if (minute === 0 && hour >= 7 && hour <= 21) {
+    // Platform pulls run AROUND THE CLOCK, every hour — operators (including
+    // late-night workers) earn at all hours, so we never stop capturing.
+    if (minute === 0) {
       add("bolt-operational-ingest");
       add("uber-operational-ingest");
     }
@@ -49,16 +51,15 @@ export class SchedulerService {
     // before midnight, every day. Skipped entirely until a connector is
     // configured, so unconfigured servers don't queue failing runs.
     if (createTrackerConnectors().length) {
-      if (minute === 30 && hour >= 7 && hour <= 22) add("cartracker-daily-ingest");
-      if (hour === 23 && minute === 30) add("cartracker-daily-ingest");
+      if (minute === 30) add("cartracker-daily-ingest"); // hourly, 24/7
       // One last read of yesterday just after midnight, while it is
       // still within the vendor's reachable window.
       if (hour === 0 && minute === 10) add("cartracker-daily-ingest", previousDay);
       if (hour === 2 && minute === 15) add("distance-daily-retry");
     }
-    // Speedaf headless export pull: today, hourly through the working day, so
-    // we own the delivery history as system-of-record. Off unless configured.
-    if (speedafConfigFromEnv() && minute === 0 && hour >= 8 && hour <= 20) add("speedaf-delivery-pull");
+    // Speedaf headless export pull, hourly 24/7, so we own the delivery history
+    // as system-of-record. Off unless configured.
+    if (speedafConfigFromEnv() && minute === 0) add("speedaf-delivery-pull");
     if (minute % 15 === 0 && hour >= 7 && hour <= 22) add("alert-watchdog");
     if (minute % 5 === 0) add("notification-dispatch");
     if (hour === 19 && minute === 15) add("daily-report-generate");
