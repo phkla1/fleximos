@@ -160,6 +160,11 @@ export class AuthService {
     if (supervisorPersonIds.size) scope.supervisor_person_ids = [...supervisorPersonIds];
 
     if (Object.keys(scope).length) return scope;
+    // Company-oversight roles (manager/finance) see the whole operation when they
+    // have no explicit scoped assignment — the same user-role fallback supervisors
+    // rely on. Without this a manager is denied every scoped Ops endpoint and the
+    // manager console comes up empty.
+    if (actor.roles.includes("manager") || actor.roles.includes("finance")) return { unrestricted: true };
     if (actor.roles.includes("supervisor")) return { supervisor_person_id: actor.person_id };
     if (actor.roles.includes("operator")) return { person_id: actor.person_id };
     throw new ForbiddenException("User does not have an active Ops scope assignment.");
