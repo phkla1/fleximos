@@ -503,6 +503,7 @@ function renderReports() {
       <div><strong>${escapeHtml(String(report.record_date).slice(0, 10))}</strong><small>${escapeHtml(report.amoeba_id ? amoebaName(report.amoeba_id) : "Whole company")} · revision ${escapeHtml(report.revision)}</small></div>
       <div><span class="row-label">Operators</span><strong>${escapeHtml(report.summary?.live_operators || 0)} / ${escapeHtml(report.summary?.active_operators || 0)} live</strong></div>
       <div><span class="row-label">Net Earnings</span><strong>${money(report.summary?.net_earnings_total_ngn ?? report.summary?.revenue_total_ngn)}</strong><small>Cars ${money(report.summary?.car_net_earnings_ngn ?? report.summary?.car_revenue_ngn)} · Bikes ${money(report.summary?.motorbike_net_earnings_ngn ?? report.summary?.motorbike_revenue_ngn)}</small></div>
+      <div><span class="row-label">Gross / GMV</span><strong>${money(report.summary?.gross_revenue_total_ngn ?? report.summary?.revenue_total_ngn)}</strong><small>ride price before commission</small></div>
       <div><span class="pill">${escapeHtml(report.status)}</span></div><div></div>
     </article>`).join("") : '<div class="empty">No scoped report snapshots exist for this date.</div>';
 }

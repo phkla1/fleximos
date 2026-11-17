@@ -2932,21 +2932,41 @@ export class OpsService {
     const relevantAlerts = alerts.filter((alert: any) =>
       String(alert.alert_date).slice(0, 10) === recordDate && (!amoebaId || alert.amoeba_id === amoebaId)
     );
-    const revenue = (rows as any[]).reduce<{ total: number; car: number; motorbike: number }>((totals, row) => {
+    // Track BOTH gross ride price (GMV / business volume) and net earnings
+    // (take-home after the platform's commission). Everything operators and
+    // supervisors are measured on is NET, so the snapshot leads with net and
+    // keeps gross as an explicitly-named GMV figure for business-volume views.
+    const revenue = (rows as any[]).reduce<{
+      grossTotal: number; grossCar: number; grossMotorbike: number;
+      netTotal: number; netCar: number; netMotorbike: number;
+    }>((totals, row) => {
       const type = row.platform_vehicle_type || row.vehicle_type || "unknown";
-      totals.total += Number(row.ride_revenue_ngn || 0);
-      if (type === "car") totals.car += Number(row.ride_revenue_ngn || 0);
-      if (type === "motorbike") totals.motorbike += Number(row.ride_revenue_ngn || 0);
+      const gross = Number(row.ride_revenue_ngn || 0);
+      const net = Number(row.net_earnings_ngn || 0);
+      totals.grossTotal += gross;
+      totals.netTotal += net;
+      if (type === "car") { totals.grossCar += gross; totals.netCar += net; }
+      if (type === "motorbike") { totals.grossMotorbike += gross; totals.netMotorbike += net; }
       return totals;
-    }, { total: 0, car: 0, motorbike: 0 });
+    }, { grossTotal: 0, grossCar: 0, grossMotorbike: 0, netTotal: 0, netCar: 0, netMotorbike: 0 });
+    const money2 = (value: number) => Math.round(value * 100) / 100;
     const summary = {
       active_operators: board.length,
       live_operators: board.filter((item: any) => !["offline", "not_seen_today"].includes(item.current_status)).length,
       trips_total: rows.reduce((sum: number, row: any) => sum + Number(row.trips_total || 0), 0),
       hours_online: Math.round(rows.reduce((sum: number, row: any) => sum + Number(row.hours_online || 0), 0) * 100) / 100,
-      revenue_total_ngn: Math.round(revenue.total * 100) / 100,
-      car_revenue_ngn: Math.round(revenue.car * 100) / 100,
-      motorbike_revenue_ngn: Math.round(revenue.motorbike * 100) / 100,
+      // Net earnings (take-home) — what the console labels "Net Earnings".
+      net_earnings_total_ngn: money2(revenue.netTotal),
+      car_net_earnings_ngn: money2(revenue.netCar),
+      motorbike_net_earnings_ngn: money2(revenue.netMotorbike),
+      // Gross ride price (GMV) — business volume, before platform commission.
+      gross_revenue_total_ngn: money2(revenue.grossTotal),
+      car_gross_revenue_ngn: money2(revenue.grossCar),
+      motorbike_gross_revenue_ngn: money2(revenue.grossMotorbike),
+      // Back-compat aliases for older snapshots/consumers (these were gross).
+      revenue_total_ngn: money2(revenue.grossTotal),
+      car_revenue_ngn: money2(revenue.grossCar),
+      motorbike_revenue_ngn: money2(revenue.grossMotorbike),
       open_alerts: relevantAlerts.filter((alert: any) => alert.resolution_status !== "resolved").length,
       source_rows: rows.length
     };

@@ -923,7 +923,7 @@ function renderBoard(analysis) {
       <div class="performance-person"><strong>${escapeHtml(personName(record.person_id))}</strong><small>${escapeHtml(record.platform_vehicle_type === "car" ? "Car" : "Bike")} · ${escapeHtml(record.platform_display_name)}${state.dateFrom !== state.dateTo ? ` · ${escapeHtml(String(record.record_date).slice(0, 10))}` : ""}</small></div>
       <dl>
         <div><dt>Trips</dt><dd>${escapeHtml(record.trips_total)}</dd></div>
-        <div><dt>Revenue</dt><dd>${money(record.ride_revenue_ngn)}</dd></div>
+        <div><dt>Net earn</dt><dd title="Gross ride price (GMV): ${money(record.ride_revenue_ngn)}">${money(record.net_earnings_ngn)}</dd></div>
         <div><dt>Hours</dt><dd>${Number(record.hours_online).toFixed(1)}</dd></div>
         <div><dt>Acceptance</dt><dd>${Number(record.acceptance_pct || 0).toFixed(0)}%</dd></div>
       </dl>
