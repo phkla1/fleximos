@@ -19,12 +19,23 @@ export type SpeedafConfig = {
 
 export type SpeedafHealth = { status: "ok" | "degraded" | "down" | "not_configured"; detail: string; latency_ms?: number };
 
-// The 8 columns we ingest, by their portal labels (matched case-insensitively
-// in the export dialog).
-const EXPORT_COLUMNS = [
-  "Waybill No.", "Waybill Status", "Last Scan Time", "Site of Last Scan",
-  "Delivery Type", "Delivery Courier", "Numbers of Attemp Delivery", "Last Scan"
+// The columns we ingest. The portal's "Select Column to Export" dialog is a
+// flaky two-panel transfer whose chosen columns reach the backend as a plain
+// `exportColumn` key list on POST /basic/manager/downloadTask/add. Rather than
+// drive that widget, we intercept that request and set the key list directly —
+// far more robust. Keys were read from the dialog's checkbox values; the xlsx
+// still comes back with the human labels, which xlsx-lite maps to our fields.
+const EXPORT_COLUMN_KEYS = [
+  "waybillCode",    // Waybill No.          -> waybill_no
+  "waybillStatus",  // Waybill Status       -> waybill_status (POD state)
+  "actionCode",     // Last Scan            -> last_scan
+  "actionTime",     // Last Scan Time       -> last_scan_time
+  "actionSite",     // Site of Last Scan    -> site_of_last_scan
+  "dispatcher",     // Delivery Courier     -> courier (the last-mile rider)
+  "deliverySum",    // Numbers of Attemp..  -> attempts
+  "deliveryType"    // Delivery Type        -> delivery_type
 ];
+const DOWNLOAD_TASK_ADD = "**/basic/manager/downloadTask/add";
 
 export function speedafConfigFromEnv(env = process.env): SpeedafConfig | null {
   const v = (name: string) => integrationVar(env, name);
@@ -40,6 +51,10 @@ export function speedafConfigFromEnv(env = process.env): SpeedafConfig | null {
 export class SpeedafConnector {
   readonly provider = "speedaf";
   readonly label = "Speedaf portal";
+  // How many days back the query window reaches (inclusive of today). A package
+  // signed a day or two after creation only shows its final status on a later
+  // day, so we re-pull a rolling window rather than today alone. Env-overridable.
+  readonly windowDays = Math.max(1, Number(process.env.SPEEDAF_WINDOW_DAYS || 7));
 
   constructor(private readonly config: SpeedafConfig) {}
 
@@ -81,19 +96,42 @@ export class SpeedafConnector {
       await this.spaNavigate(page, "/waybillManage/deliveryWaybillQuery");
       const searchButton = page.getByRole("button", { name: /^Search$/ }).first();
       await searchButton.waitFor({ state: "visible", timeout: 20000 });
-      // Date range defaults to today, which is exactly what we pull.
+      // The UI date range defaults to today; the export window is widened in the
+      // download-task interception below (rewriting the picker proved unreliable
+      // headlessly). The on-screen Search is only to render the page.
       await searchButton.click();
       await page.waitForLoadState("networkidle", { timeout: 20000 });
 
-      // --- Export the chosen columns ---
+      // --- Export the columns we need, over a rolling window ---
+      // The export is a backend task: POST /basic/manager/downloadTask/add with
+      // { param: "<stringified query>", excelType, exportColumn: "<key list>" }.
+      // We intercept it and (a) force our exact column keys — sidestepping the
+      // flaky two-panel picker that otherwise drops to waybill-number-only — and
+      // (b) widen param's time range to the last `windowDays`, so a package
+      // signed a day or two after creation is still captured (a same-day-only
+      // export would always show it merely "out for delivery").
+      await page.route(DOWNLOAD_TASK_ADD, async (route: any) => {
+        try {
+          const body = JSON.parse(route.request().postData() || "{}");
+          body.exportColumn = EXPORT_COLUMN_KEYS.join(",");
+          try {
+            const param = JSON.parse(body.param || "{}");
+            const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" });
+            const today = fmt.format(new Date());
+            const start = fmt.format(new Date(Date.now() - (this.windowDays - 1) * 86400 * 1000));
+            param.time = [`${start} 00:00:00`, `${today} 23:59:59`];
+            param.startTime = Date.parse(`${start}T00:00:00+01:00`);
+            param.endTime = Date.parse(`${today}T23:59:59+01:00`);
+            body.param = JSON.stringify(param);
+          } catch { /* keep the portal's own range if param can't be parsed */ }
+          await route.continue({ postData: JSON.stringify(body) });
+        } catch {
+          await route.continue();
+        }
+      });
       await page.getByRole("button", { name: /^Export$/ }).first().click();
-      const dialog = page.getByText("Select Column to Export").first();
-      await dialog.waitFor({ timeout: 15000 });
-      for (const column of EXPORT_COLUMNS) {
-        const checkbox = page.getByText(column, { exact: false }).first();
-        if (await checkbox.count()) await checkbox.click().catch(() => undefined);
-      }
-      await page.getByRole("button", { name: /New/ }).first().click().catch(() => undefined);
+      await page.getByText("Select Column to Export").first().waitFor({ timeout: 15000 });
+      await page.waitForTimeout(800);
       await page.getByRole("button", { name: /^Export$/ }).last().click();
 
       // --- Download Center (client-side route) ---

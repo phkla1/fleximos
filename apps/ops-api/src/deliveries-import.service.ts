@@ -332,62 +332,85 @@ export class DeliveriesImportService {
     // STORAGE (always): persist every waybill raw — the system of record —
     // and build per-courier tallies. This does NOT depend on any courier being
     // mapped to an operator; ingestion is separate from attribution.
+    // The pull now spans a rolling window, so a row belongs to the day it was
+    // actually scanned/signed — NOT the pull date. We bucket every row by its own
+    // date (from Last Scan Time, falling back to the pull date when absent) so a
+    // package signed today credits today even if created days ago, and so a later
+    // re-pull of the same signed waybill updates the same (date, waybill) row in
+    // place rather than duplicating it onto the pull date.
+    const SEP = "\u0000";
+    const lagosDate = (iso: string | null) => {
+      if (!iso) return batchDate;
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(iso));
+      const get = (t: string) => parts.find((p) => p.type === t)?.value;
+      const d = `${get("year")}-${get("month")}-${get("day")}`;
+      return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : batchDate;
+    };
     type Tally = { assigned: number; delivered: number; failed: number; returned: number; display: string };
-    const byCourier = new Map<string, Tally>();
+    const byDateCourier = new Map<string, Tally>(); // key: `${rowDate}${SEP}${courierNorm}`
     let deliveredTotal = 0;
     for (const row of rows) {
       const display = String(row.courier ?? "").trim();
       const norm = normaliseCourier(display);
       const bucket = classifyStatus(String(row.waybill_status ?? ""), String(row.last_scan ?? ""));
       if (bucket === "delivered") deliveredTotal += 1;
+      const lastScanAt = this.excelToIso(row.last_scan_time);
+      const rowDate = lagosDate(lastScanAt);
       const waybillNo = String(row.waybill_no ?? "").trim();
       if (waybillNo) {
         await this.upsertRawWaybill({
-          customerId: customer.delivery_customer_id, batchDate, importId, capturedAt,
+          customerId: customer.delivery_customer_id, batchDate: rowDate, importId, capturedAt,
           waybillNo, waybillStatus: String(row.waybill_status ?? "") || null, statusClass: bucket,
           courierNorm: norm || null, courierDisplay: display || null,
           attempts: this.parseAttempts(row.attempts), lastScan: String(row.last_scan ?? "") || null,
-          lastScanAt: this.excelToIso(row.last_scan_time), siteOfLastScan: String(row.site_of_last_scan ?? "") || null
+          lastScanAt, siteOfLastScan: String(row.site_of_last_scan ?? "") || null
         });
       }
       if (!norm) continue;
-      const tally = byCourier.get(norm) || { assigned: 0, delivered: 0, failed: 0, returned: 0, display };
+      const key = `${rowDate}${SEP}${norm}`;
+      const tally = byDateCourier.get(key) || { assigned: 0, delivered: 0, failed: 0, returned: 0, display };
       tally.assigned += 1;
       if (bucket === "delivered") tally.delivered += 1;
       else if (bucket === "exception") tally.failed += 1;
       else if (bucket === "returned") tally.returned += 1;
-      byCourier.set(norm, tally);
+      byDateCourier.set(key, tally);
     }
 
     // ATTRIBUTION (optional): only couriers already mapped to an operator flow
     // into the operator batch/assignment model (for pay/performance). Unmapped
     // couriers are listed for later mapping — their raw data is already stored.
-    let matched = 0;
-    const unmapped: { courier: string; waybills: number }[] = [];
-    const amoebaReceived = new Map<string, number>();
-    const amoebaBatch = new Map<string, string>();
+    // Batches are per (amoeba, rowDate), so each day's deliveries settle on that day.
+    const matchedCouriers = new Set<string>();
+    const unmappedWaybills = new Map<string, number>(); // courier display -> waybills
+    const batchIdByKey = new Map<string, string>();      // `${amoebaId}${SEP}${rowDate}` -> batch_id
+    const receivedByBatch = new Map<string, number>();
 
-    for (const [norm, tally] of byCourier) {
+    for (const [key, tally] of byDateCourier) {
+      const sep = key.indexOf(SEP);
+      const rowDate = key.slice(0, sep);
+      const norm = key.slice(sep + 1);
       const resolved = await this.resolveOperator(customer.delivery_customer_id, norm);
       if (!resolved) {
-        unmapped.push({ courier: tally.display, waybills: tally.assigned });
+        unmappedWaybills.set(tally.display, (unmappedWaybills.get(tally.display) || 0) + tally.assigned);
         continue;
       }
+      matchedCouriers.add(norm);
       const amoebaId = String(resolved.amoeba_id);
-      let batchId = amoebaBatch.get(amoebaId);
+      const batchKey = `${amoebaId}${SEP}${rowDate}`;
+      let batchId = batchIdByKey.get(batchKey);
       if (!batchId) {
-        const batch = await this.importBatchFor(customer.delivery_customer_id, amoebaId, batchDate, actorPersonId);
+        const batch = await this.importBatchFor(customer.delivery_customer_id, amoebaId, rowDate, actorPersonId);
         batchId = batch.batch_id;
-        amoebaBatch.set(amoebaId, batchId);
+        batchIdByKey.set(batchKey, batchId);
       }
       await this.upsertAssignment(batchId, String(resolved.operator_id), tally, actorPersonId);
-      amoebaReceived.set(amoebaId, (amoebaReceived.get(amoebaId) || 0) + tally.assigned);
-      matched += 1;
+      receivedByBatch.set(batchId, (receivedByBatch.get(batchId) || 0) + tally.assigned);
     }
+    const unmapped = [...unmappedWaybills.entries()].map(([courier, waybills]) => ({ courier, waybills }));
+    const matched = matchedCouriers.size;
 
     // Roll the received/sorted counts up onto each import batch.
-    for (const [amoebaId, batchId] of amoebaBatch) {
-      const received = amoebaReceived.get(amoebaId) || 0;
+    for (const [batchId, received] of receivedByBatch) {
       await this.db.exec(
         `UPDATE ops_delivery_batches
          SET expected_count = GREATEST(expected_count, $2), received_count = GREATEST(received_count, $2),
@@ -424,7 +447,10 @@ export class DeliveriesImportService {
     return {
       ...importRecord,
       customer_name: customer.name,
-      batches: [...amoebaBatch.entries()].map(([amoeba_id, batch_id]) => ({ amoeba_id, batch_id }))
+      batches: [...batchIdByKey.entries()].map(([key, batch_id]) => {
+        const sep = key.indexOf(SEP);
+        return { amoeba_id: key.slice(0, sep), batch_date: key.slice(sep + 1), batch_id };
+      })
     };
   }
 
