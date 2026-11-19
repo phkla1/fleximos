@@ -103,6 +103,14 @@ function fieldFor(header: string): string | null {
   const value = header.toLowerCase().trim();
   if (value.includes("waybill") && value.includes("status")) return "waybill_status";
   if (value.includes("waybill") && (value.includes("no") || value.includes("number"))) return "waybill_no";
+  // Site Delivery Overview schema (the report we actually pull):
+  if (value.includes("delivery site")) return "delivery_site";
+  if (value === "delivery courier" || value.includes("delivery courier")) return "courier";
+  if (value.includes("collection time")) return "collection_time";
+  if (value.includes("delivery time")) return "delivery_time";
+  if (value.includes("returned")) return "returned_flag";
+  if (value === "customer") return "customer";
+  // Delivery Waybill Inquiry schema (legacy manual uploads still parse):
   if (value.includes("courier") || value.includes("deliveryman") || value.includes("rider")) return "courier";
   if (value.includes("last scan time") || (value.includes("scan") && value.includes("time"))) return "last_scan_time";
   if (value.includes("site of last scan")) return "site_of_last_scan";
@@ -121,6 +129,12 @@ export type ParsedDeliveryRow = {
   delivery_type?: string;
   courier?: string;
   attempts?: string;
+  // Site Delivery Overview fields:
+  delivery_site?: string;
+  delivery_time?: string;
+  collection_time?: string;
+  returned_flag?: string;
+  customer?: string;
 };
 
 // Read the first worksheet of an .xlsx into a raw string grid (every row,

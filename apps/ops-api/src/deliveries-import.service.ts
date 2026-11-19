@@ -41,6 +41,25 @@ function normaliseCourier(value: unknown): string {
   return String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function normaliseSite(value: unknown): string | null {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+
+// The delivery platform lumps unproven new drivers (high churn) under a shared
+// catch-all courier name — "FLEXI QUTES". Those deliveries are real and stay in
+// the raw store for site/finance volume, but they can NEVER be attributed to one
+// operator (that would dump the whole pool on a single rider's pay). Pool names
+// are recognised and skipped by attribution, and flagged in the courier summary
+// so the mapper shows them as an unassigned pool rather than offering to map them.
+const POOL_COURIER_NORMS = new Set(
+  String(process.env.SPEEDAF_POOL_COURIERS || "flexi qutes,flexiqutes,flexi qute,flexiqute")
+    .split(",").map((value) => normaliseCourier(value)).filter(Boolean)
+);
+function isPoolCourier(courierNorm: string): boolean {
+  return POOL_COURIER_NORMS.has(courierNorm);
+}
+
 @Injectable()
 export class DeliveriesImportService {
   constructor(
@@ -87,18 +106,25 @@ export class DeliveriesImportService {
     const courierName = String(body.courier_name || body.display_seen || "").trim();
     if (!courierName) throw new BadRequestException("courier_name is required.");
     if (!body.operator_id) throw new BadRequestException("operator_id is required.");
+    const courierNorm = normaliseCourier(courierName);
+    // Never let a shared pool name be pinned to one rider — it would dump every
+    // unproven driver's deliveries onto that person's pay.
+    if (isPoolCourier(courierNorm)) {
+      throw new BadRequestException(`"${courierName}" is a shared pool name for new/unnamed drivers and can't be mapped to one rider.`);
+    }
     const operator = await this.db.one<any>(
       "SELECT operator_id FROM ops_operators WHERE operator_id=$1",
       [String(body.operator_id)]
     );
     if (!operator) throw new NotFoundException("Operator not found.");
     const customerId = body.delivery_customer_id ? String(body.delivery_customer_id) : null;
-    const courierNorm = normaliseCourier(courierName);
+    // A courier name is only unique within a site, so the alias is site-scoped.
+    const site = normaliseSite(body.delivery_site);
     const timestamp = this.now();
     const existing = await this.db.one<any>(
       `SELECT * FROM ops_delivery_courier_aliases
-       WHERE courier_norm=$1 AND ((delivery_customer_id IS NULL AND $2::text IS NULL) OR delivery_customer_id=$2)`,
-      [courierNorm, customerId]
+       WHERE courier_norm=$1 AND delivery_customer_id IS NOT DISTINCT FROM $2 AND delivery_site IS NOT DISTINCT FROM $3`,
+      [courierNorm, customerId, site]
     );
     if (existing) {
       await this.db.exec(
@@ -109,7 +135,7 @@ export class DeliveriesImportService {
       await this.ops.audit("delivery_courier_alias.updated", "delivery_courier_alias", existing.alias_id, existing, updated, actorPersonId);
       // Re-attribute: the raw store is recomputed for every day this courier
       // touches, which moves credit off the previous operator and onto the new.
-      const backfill = await this.backfillCourier(courierNorm, customerId, actorPersonId);
+      const backfill = await this.backfillCourier(courierNorm, site, customerId, actorPersonId);
       return { ...updated, backfill };
     }
     const record = {
@@ -118,31 +144,38 @@ export class DeliveriesImportService {
       courier_norm: courierNorm,
       display_seen: courierName,
       operator_id: operator.operator_id,
+      delivery_site: site,
       created_by_person_id: actorPersonId,
       created_at: timestamp,
       updated_at: timestamp
     };
     await this.db.exec(
       `INSERT INTO ops_delivery_courier_aliases
-        (alias_id, delivery_customer_id, courier_norm, display_seen, operator_id, created_by_person_id, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        (alias_id, delivery_customer_id, courier_norm, display_seen, operator_id, delivery_site, created_by_person_id, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       Object.values(record)
     );
     await this.ops.audit("delivery_courier_alias.created", "delivery_courier_alias", record.alias_id, null, record, actorPersonId);
     // Credit every delivery this courier already accrued before being mapped.
-    const backfill = await this.backfillCourier(courierNorm, customerId, actorPersonId);
+    const backfill = await this.backfillCourier(courierNorm, site, customerId, actorPersonId);
     return { ...record, backfill };
   }
 
-  private async resolveOperator(customerId: string, courierNorm: string) {
-    // Prefer a customer-specific alias, then a global (customer-null) one.
+  private async resolveOperator(customerId: string, site: string | null, courierNorm: string) {
+    // A pool courier is never attributed to an operator.
+    if (isPoolCourier(courierNorm)) return null;
+    // Prefer the alias for this exact site, then a site-agnostic (site-null) one;
+    // within that, a customer-specific alias over a global (customer-null) one.
     const row = await this.db.one<any>(
       `SELECT al.operator_id, o.amoeba_id, o.operator_class
        FROM ops_delivery_courier_aliases al
        JOIN ops_operators o ON o.operator_id = al.operator_id
-       WHERE al.courier_norm=$1 AND (al.delivery_customer_id=$2 OR al.delivery_customer_id IS NULL)
-       ORDER BY (al.delivery_customer_id = $2) DESC LIMIT 1`,
-      [courierNorm, customerId]
+       WHERE al.courier_norm=$1
+         AND (al.delivery_customer_id=$2 OR al.delivery_customer_id IS NULL)
+         AND (al.delivery_site=$3 OR al.delivery_site IS NULL)
+       ORDER BY (al.delivery_site=$3) DESC NULLS LAST, (al.delivery_customer_id=$2) DESC NULLS LAST
+       LIMIT 1`,
+      [courierNorm, customerId, site]
     );
     return row || null;
   }
@@ -159,13 +192,14 @@ export class DeliveriesImportService {
      than an incremental add) makes it idempotent and makes re-mapping correct:
      the old operator's credit for those days falls away, the new one's appears. */
 
-  // Which (customer, date) pairs a courier's stored waybills touch. Scoped to
-  // the alias's customer when it is customer-specific; a global alias spans
-  // every customer that has seen the name.
-  private async courierStoreDates(courierNorm: string, aliasCustomerId: string | null) {
+  // Which (customer, date) pairs a courier's stored waybills touch, scoped to the
+  // alias's site (and customer when customer-specific). A whole day is then
+  // recomputed, so this only decides which days changed.
+  private async courierStoreDates(courierNorm: string, site: string | null, aliasCustomerId: string | null) {
     const params: unknown[] = [courierNorm];
     let clause = "w.courier_norm = $1";
     if (aliasCustomerId) { params.push(aliasCustomerId); clause += ` AND w.delivery_customer_id = $${params.length}`; }
+    if (site) { params.push(site); clause += ` AND w.delivery_site = $${params.length}`; }
     const rows = await this.db.many<any>(
       `SELECT DISTINCT w.delivery_customer_id, w.batch_date
        FROM ops_speedaf_waybills w WHERE ${clause}`,
@@ -189,25 +223,27 @@ export class DeliveriesImportService {
   // Rebuild the import-owned attribution for one customer on one day from the
   // raw waybill store. Returns per-operator delivered counts actually credited.
   private async reattributeDay(customerId: string, date: string, actorPersonId: string) {
-    // 1. Raw tallies for the day, grouped by courier.
+    // 1. Raw tallies for the day, grouped by (courier, site) — a courier name is
+    //    only unique within a site.
     const courierRows = await this.db.many<any>(
-      `SELECT w.courier_norm,
+      `SELECT w.courier_norm, w.delivery_site,
         COUNT(*) AS assigned,
         SUM(CASE WHEN w.status_class='delivered' THEN 1 ELSE 0 END) AS delivered,
         SUM(CASE WHEN w.status_class='exception' THEN 1 ELSE 0 END) AS failed,
         SUM(CASE WHEN w.status_class='returned' THEN 1 ELSE 0 END) AS returned
        FROM ops_speedaf_waybills w
        WHERE w.delivery_customer_id=$1 AND w.batch_date=$2 AND w.courier_norm IS NOT NULL
-       GROUP BY w.courier_norm`,
+       GROUP BY w.courier_norm, w.delivery_site`,
       [customerId, date]
     );
 
-    // 2. Resolve each courier to one operator and sum per operator (two Speedaf
-    //    names for the same rider fold together), tracking the amoeba for batching.
+    // 2. Resolve each (courier, site) to one operator and sum per operator (a
+    //    rider mapped at two names/sites folds together), tracking amoeba for
+    //    batching. Pool couriers resolve to null and stay uncredited.
     const perOperator = new Map<string, { amoebaId: string; assigned: number; delivered: number; failed: number; returned: number }>();
     for (const row of courierRows) {
-      const resolved = await this.resolveOperator(customerId, row.courier_norm);
-      if (!resolved) continue; // still unmapped — stays uncredited
+      const resolved = await this.resolveOperator(customerId, normaliseSite(row.delivery_site), row.courier_norm);
+      if (!resolved) continue; // unmapped or pool — stays uncredited
       const entry = perOperator.get(String(resolved.operator_id))
         || { amoebaId: String(resolved.amoeba_id), assigned: 0, delivered: 0, failed: 0, returned: 0 };
       entry.assigned += Number(row.assigned);
@@ -259,8 +295,8 @@ export class DeliveriesImportService {
 
   // Replay attribution for a courier across every stored day it touches, after
   // its alias is created or changed. Returns a compact summary for the UI.
-  private async backfillCourier(courierNorm: string, aliasCustomerId: string | null, actorPersonId: string) {
-    const byCustomer = await this.courierStoreDates(courierNorm, aliasCustomerId);
+  private async backfillCourier(courierNorm: string, site: string | null, aliasCustomerId: string | null, actorPersonId: string) {
+    const byCustomer = await this.courierStoreDates(courierNorm, site, aliasCustomerId);
     let days = 0;
     const operators = new Set<string>();
     for (const [customerId, dates] of byCustomer) {
@@ -276,6 +312,7 @@ export class DeliveriesImportService {
     const ownParams: unknown[] = [courierNorm];
     let ownClause = "courier_norm = $1";
     if (aliasCustomerId) { ownParams.push(aliasCustomerId); ownClause += ` AND delivery_customer_id = $${ownParams.length}`; }
+    if (site) { ownParams.push(site); ownClause += ` AND delivery_site = $${ownParams.length}`; }
     const own = await this.db.one<any>(
       `SELECT COUNT(*) FILTER (WHERE status_class='delivered') AS delivered, COUNT(*) AS waybills
        FROM ops_speedaf_waybills WHERE ${ownClause}`,
@@ -408,21 +445,23 @@ export class DeliveriesImportService {
     waybillNo: string; waybillStatus: string | null; statusClass: string;
     courierNorm: string | null; courierDisplay: string | null; attempts: number | null;
     lastScan: string | null; lastScanAt: string | null; siteOfLastScan: string | null;
+    deliverySite: string | null;
   }) {
     await this.db.exec(
       `INSERT INTO ops_speedaf_waybills
         (waybill_row_id, delivery_customer_id, batch_date, waybill_no, waybill_status, status_class,
-         courier_norm, courier_display, attempts, last_scan, last_scan_at, site_of_last_scan, import_id, captured_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         courier_norm, courier_display, attempts, last_scan, last_scan_at, site_of_last_scan, delivery_site, import_id, captured_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        ON CONFLICT (delivery_customer_id, batch_date, waybill_no) DO UPDATE SET
         waybill_status = EXCLUDED.waybill_status, status_class = EXCLUDED.status_class,
         courier_norm = EXCLUDED.courier_norm, courier_display = EXCLUDED.courier_display,
         attempts = EXCLUDED.attempts, last_scan = EXCLUDED.last_scan, last_scan_at = EXCLUDED.last_scan_at,
-        site_of_last_scan = EXCLUDED.site_of_last_scan, import_id = EXCLUDED.import_id, captured_at = EXCLUDED.captured_at`,
+        site_of_last_scan = EXCLUDED.site_of_last_scan, delivery_site = EXCLUDED.delivery_site,
+        import_id = EXCLUDED.import_id, captured_at = EXCLUDED.captured_at`,
       [
         this.id("wb"), raw.customerId, raw.batchDate, raw.waybillNo, raw.waybillStatus, raw.statusClass,
         raw.courierNorm, raw.courierDisplay, raw.attempts, raw.lastScan, raw.lastScanAt, raw.siteOfLastScan,
-        raw.importId, raw.capturedAt
+        raw.deliverySite, raw.importId, raw.capturedAt
       ]
     );
   }
@@ -436,8 +475,10 @@ export class DeliveriesImportService {
     const params: unknown[] = [from, to];
     const clauses = ["w.batch_date BETWEEN $1 AND $2"];
     if (filters.customer_id) { params.push(filters.customer_id); clauses.push(`w.delivery_customer_id = $${params.length}`); }
-    return this.db.many(
-      `SELECT w.courier_norm, MAX(w.courier_display) AS courier_display,
+    // Grouped per (site, courier): a name is only unique within a site, so the
+    // mapper shows and maps each site's courier separately.
+    const rows = await this.db.many<any>(
+      `SELECT w.delivery_site, w.courier_norm, MAX(w.courier_display) AS courier_display,
         COUNT(*) AS waybills,
         SUM(CASE WHEN w.status_class='delivered' THEN 1 ELSE 0 END) AS delivered,
         SUM(CASE WHEN w.status_class='exception' THEN 1 ELSE 0 END) AS exceptions,
@@ -448,12 +489,16 @@ export class DeliveriesImportService {
        LEFT JOIN ops_delivery_courier_aliases al
          ON al.courier_norm = w.courier_norm
          AND (al.delivery_customer_id = w.delivery_customer_id OR al.delivery_customer_id IS NULL)
+         AND (al.delivery_site = w.delivery_site OR al.delivery_site IS NULL)
        LEFT JOIN ops_operators o ON o.operator_id = al.operator_id
        WHERE ${clauses.join(" AND ")}
-       GROUP BY w.courier_norm, al.operator_id, o.person_id, o.amoeba_id
-       ORDER BY delivered DESC, waybills DESC`,
+       GROUP BY w.delivery_site, w.courier_norm, al.operator_id, o.person_id, o.amoeba_id
+       ORDER BY w.delivery_site NULLS LAST, delivered DESC, waybills DESC`,
       params
     );
+    // Flag the shared pool name so the mapper shows it as unassigned volume and
+    // never offers to map it to one rider.
+    return rows.map((row) => ({ ...row, is_pool: isPoolCourier(String(row.courier_norm || "")) }));
   }
 
   async importSpeedaf(body: RecordBody, actorPersonId: string, scope: OpsDataScope = {}) {
@@ -498,79 +543,83 @@ export class DeliveriesImportService {
       const d = `${get("year")}-${get("month")}-${get("day")}`;
       return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : batchDate;
     };
-    type Tally = { assigned: number; delivered: number; failed: number; returned: number; display: string };
-    const byDateCourier = new Map<string, Tally>(); // key: `${rowDate}${SEP}${courierNorm}`
+    type Tally = { assigned: number; delivered: number; failed: number; returned: number; display: string; site: string | null };
+    const byKey = new Map<string, Tally>(); // key: `${rowDate}${SEP}${site}${SEP}${courierNorm}`
+    const affectedDates = new Set<string>();
     let deliveredTotal = 0;
-    for (const row of rows) {
+    let poolWaybills = 0;
+    for (const row of rows as any[]) {
       const display = String(row.courier ?? "").trim();
       const norm = normaliseCourier(display);
-      const bucket = classifyStatus(String(row.waybill_status ?? ""), String(row.last_scan ?? ""));
+      const site = normaliseSite(row.delivery_site ?? row.site_of_last_scan);
+      // Status + date differ by report schema. The Site Delivery Overview board
+      // we pull carries Collection time (= POD / signed), Delivery time and
+      // "Returned or Not"; the legacy Delivery Waybill Inquiry carries a Waybill
+      // Status + Last Scan. Support both, so manual uploads keep working.
+      const isOverview = row.collection_time !== undefined || row.delivery_time !== undefined || row.returned_flag !== undefined;
+      let bucket: "delivered" | "returned" | "exception" | "out";
+      let lastScanAt: string | null;
+      let waybillStatusText: string | null;
+      if (isOverview) {
+        const returned = /^(yes|y|true|1)$/i.test(String(row.returned_flag ?? "").trim());
+        const collected = String(row.collection_time ?? "").trim();
+        bucket = returned ? "returned" : collected ? "delivered" : "out";
+        lastScanAt = this.excelToIso(collected || row.delivery_time);
+        waybillStatusText = returned ? "Return Collection" : collected ? "Signed" : "Delivering";
+      } else {
+        bucket = classifyStatus(String(row.waybill_status ?? ""), String(row.last_scan ?? ""));
+        lastScanAt = this.excelToIso(row.last_scan_time);
+        waybillStatusText = String(row.waybill_status ?? "") || null;
+      }
       if (bucket === "delivered") deliveredTotal += 1;
-      const lastScanAt = this.excelToIso(row.last_scan_time);
       const rowDate = lagosDate(lastScanAt);
       const waybillNo = String(row.waybill_no ?? "").trim();
       if (waybillNo) {
+        affectedDates.add(rowDate);
         await this.upsertRawWaybill({
           customerId: customer.delivery_customer_id, batchDate: rowDate, importId, capturedAt,
-          waybillNo, waybillStatus: String(row.waybill_status ?? "") || null, statusClass: bucket,
+          waybillNo, waybillStatus: waybillStatusText, statusClass: bucket,
           courierNorm: norm || null, courierDisplay: display || null,
           attempts: this.parseAttempts(row.attempts), lastScan: String(row.last_scan ?? "") || null,
-          lastScanAt, siteOfLastScan: String(row.site_of_last_scan ?? "") || null
+          lastScanAt, siteOfLastScan: String(row.site_of_last_scan ?? "") || null,
+          deliverySite: site
         });
       }
       if (!norm) continue;
-      const key = `${rowDate}${SEP}${norm}`;
-      const tally = byDateCourier.get(key) || { assigned: 0, delivered: 0, failed: 0, returned: 0, display };
+      if (isPoolCourier(norm)) { poolWaybills += 1; continue; } // raw-stored for site/finance volume, never attributed to a person
+      const key = `${rowDate}${SEP}${site ?? ""}${SEP}${norm}`;
+      const tally = byKey.get(key) || { assigned: 0, delivered: 0, failed: 0, returned: 0, display, site };
       tally.assigned += 1;
       if (bucket === "delivered") tally.delivered += 1;
       else if (bucket === "exception") tally.failed += 1;
       else if (bucket === "returned") tally.returned += 1;
-      byDateCourier.set(key, tally);
+      byKey.set(key, tally);
     }
 
-    // ATTRIBUTION (optional): only couriers already mapped to an operator flow
-    // into the operator batch/assignment model (for pay/performance). Unmapped
-    // couriers are listed for later mapping — their raw data is already stored.
-    // Batches are per (amoeba, rowDate), so each day's deliveries settle on that day.
+    // ATTRIBUTION — rebuild every affected day from the raw store. This is the
+    // SAME site-aware, pool-skipping, per-operator-summing recompute the mapper's
+    // backfill uses, so a fresh import and a later mapping always agree.
+    for (const date of affectedDates) {
+      await this.reattributeDay(customer.delivery_customer_id, date, actorPersonId);
+    }
+
+    // Summary for the import log + UI: which (site, courier) names are mapped vs
+    // still unmapped. Pool names are counted separately, never as "unmapped".
     const matchedCouriers = new Set<string>();
-    const unmappedWaybills = new Map<string, number>(); // courier display -> waybills
-    const batchIdByKey = new Map<string, string>();      // `${amoebaId}${SEP}${rowDate}` -> batch_id
-    const receivedByBatch = new Map<string, number>();
-
-    for (const [key, tally] of byDateCourier) {
-      const sep = key.indexOf(SEP);
-      const rowDate = key.slice(0, sep);
-      const norm = key.slice(sep + 1);
-      const resolved = await this.resolveOperator(customer.delivery_customer_id, norm);
-      if (!resolved) {
-        unmappedWaybills.set(tally.display, (unmappedWaybills.get(tally.display) || 0) + tally.assigned);
-        continue;
-      }
-      matchedCouriers.add(norm);
-      const amoebaId = String(resolved.amoeba_id);
-      const batchKey = `${amoebaId}${SEP}${rowDate}`;
-      let batchId = batchIdByKey.get(batchKey);
-      if (!batchId) {
-        const batch = await this.importBatchFor(customer.delivery_customer_id, amoebaId, rowDate, actorPersonId);
-        batchId = batch.batch_id;
-        batchIdByKey.set(batchKey, batchId);
-      }
-      await this.upsertAssignment(batchId, String(resolved.operator_id), tally, actorPersonId);
-      receivedByBatch.set(batchId, (receivedByBatch.get(batchId) || 0) + tally.assigned);
+    const unmappedBy = new Map<string, { site: string | null; courier: string; waybills: number }>();
+    for (const [key, tally] of byKey) {
+      const parts = key.split(SEP);
+      const site = parts[1] || null;
+      const norm = parts[2];
+      const resolved = await this.resolveOperator(customer.delivery_customer_id, site, norm);
+      if (resolved) { matchedCouriers.add(`${site ?? ""}${SEP}${norm}`); continue; }
+      const uk = `${site ?? ""}${SEP}${norm}`;
+      const entry = unmappedBy.get(uk) || { site, courier: tally.display, waybills: 0 };
+      entry.waybills += tally.assigned;
+      unmappedBy.set(uk, entry);
     }
-    const unmapped = [...unmappedWaybills.entries()].map(([courier, waybills]) => ({ courier, waybills }));
+    const unmapped = [...unmappedBy.values()];
     const matched = matchedCouriers.size;
-
-    // Roll the received/sorted counts up onto each import batch.
-    for (const [batchId, received] of receivedByBatch) {
-      await this.db.exec(
-        `UPDATE ops_delivery_batches
-         SET expected_count = GREATEST(expected_count, $2), received_count = GREATEST(received_count, $2),
-             sorted_count = GREATEST(sorted_count, $2), updated_at = $3
-         WHERE batch_id = $1`,
-        [batchId, received, this.now()]
-      );
-    }
 
     const importRecord = {
       import_id: importId,
@@ -599,10 +648,8 @@ export class DeliveriesImportService {
     return {
       ...importRecord,
       customer_name: customer.name,
-      batches: [...batchIdByKey.entries()].map(([key, batch_id]) => {
-        const sep = key.indexOf(SEP);
-        return { amoeba_id: key.slice(0, sep), batch_date: key.slice(sep + 1), batch_id };
-      })
+      pool_waybills: poolWaybills,
+      dates: [...affectedDates]
     };
   }
 

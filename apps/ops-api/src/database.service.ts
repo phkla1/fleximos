@@ -999,6 +999,15 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
       CREATE INDEX IF NOT EXISTS idx_speedaf_waybills_courier ON ops_speedaf_waybills(batch_date DESC, courier_norm);
 
+      -- Site-aware delivery attribution. A courier's free-text name is only unique
+      -- WITHIN a Speedaf site ("John", "Odeh" recur across sites), and Flexi runs
+      -- several sites under one login — so every waybill carries its delivery site
+      -- and a courier→operator alias is keyed per (customer, site, name).
+      ALTER TABLE ops_speedaf_waybills ADD COLUMN IF NOT EXISTS delivery_site TEXT;
+      ALTER TABLE ops_delivery_courier_aliases ADD COLUMN IF NOT EXISTS delivery_site TEXT;
+      ALTER TABLE ops_delivery_courier_aliases DROP CONSTRAINT IF EXISTS ops_delivery_courier_aliases_delivery_customer_id_courier_n_key;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_courier_alias_site ON ops_delivery_courier_aliases (delivery_customer_id, COALESCE(delivery_site, ''), courier_norm);
+
       -- GPS + supervisor-confirmed operator check-in (resumption discipline).
       -- Geofenced against the operator's approved Sites; approval is required
       -- even when GPS passes, because an office-resident could pass from bed.

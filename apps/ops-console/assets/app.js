@@ -1673,23 +1673,22 @@ function renderImportResult(result) {
   el.importResult.dataset.rendered = "1";
   const summary = result || lastImportResult;
   if (!summary && !lastImportCouriers.length) { el.importResult.innerHTML = ""; return; }
-  const operatorOptions = state.operators.map((operator) =>
-    `<option value="${escapeHtml(operator.operator_id)}">${escapeHtml(personName(operator.person_id))} · ${escapeHtml(String(operator.amoeba_id).replace("amoeba_", ""))}</option>`).join("");
+  // Read-only after import; mapping (site-aware, pool-aware, with phone/NIN) is
+  // done in the dedicated "Map couriers to riders" panel below.
   const couriers = lastImportCouriers;
-  const attributed = couriers.filter((c) => c.operator_id).length;
+  const named = couriers.filter((c) => !c.is_pool);
+  const mapped = named.filter((c) => c.operator_id).length;
+  const unmappedNames = named.filter((c) => !c.operator_id);
+  const poolDelivered = couriers.filter((c) => c.is_pool).reduce((sum, c) => sum + Number(c.delivered || 0), 0);
   el.importResult.innerHTML = `
-    ${summary ? `<p class="import-summary">${Number(summary.row_count)} waybills stored · ${Number(summary.delivered_count)} delivered</p>
-      <p class="section-intro">All ${couriers.length} couriers are saved to the database. Mapping a courier to a rider is <strong>optional</strong> — it just attributes their deliveries to that rider's targets. ${attributed} of ${couriers.length} mapped so far.</p>` : ""}
-    ${couriers.length ? `
+    ${summary ? `<p class="import-summary">${Number(summary.row_count)} waybills stored · ${Number(summary.delivered_count)} delivered${Number(summary.pool_waybills) ? ` · ${Number(summary.pool_waybills)} pool` : ""}</p>` : ""}
+    <p class="section-intro">${mapped}/${named.length} named couriers mapped${unmappedNames.length ? ` · <strong>${unmappedNames.length} unmapped</strong>` : ""}${poolDelivered ? ` · ${poolDelivered} pool deliveries (unassigned)` : ""}. Map couriers to riders in the <strong>“Map couriers to riders”</strong> panel below — it shows each rider's phone/NIN and credits their past deliveries.</p>
+    ${unmappedNames.length ? `
       <div class="unmapped-list">
-        ${couriers.map((c) => `
-          <div class="unmapped-row" data-unmapped="${escapeHtml(c.courier_display || "")}">
+        ${unmappedNames.map((c) => `
+          <div class="unmapped-row">
             <strong>${escapeHtml(c.courier_display || "(no courier)")}</strong>
-            <small>${Number(c.delivered)}/${Number(c.waybills)} delivered</small>
-            ${c.operator_id
-              ? `<span class="pill resolved">→ ${escapeHtml(personName(c.person_id))}</span>`
-              : `<select data-map-operator="${escapeHtml(c.courier_display || "")}">${operatorOptions}</select>
-                 <button type="button" class="linklike" data-map-courier="${escapeHtml(c.courier_display || "")}">Map</button>`}
+            <small>${escapeHtml(c.delivery_site || "")} · ${Number(c.delivered)}/${Number(c.waybills)} delivered</small>
           </div>`).join("")}
       </div>` : ""}`;
 }
@@ -1793,22 +1792,40 @@ function renderMapper() {
     el.mapperResult.innerHTML = `<p class="empty">No couriers seen in this range. Widen the dates and press "Show couriers".</p>`;
     return;
   }
-  const unmapped = couriers.filter((courier) => !courier.operator_id).length;
-  el.mapperResult.innerHTML = `
-    <p class="section-intro">${couriers.length} courier${couriers.length === 1 ? "" : "s"} seen · <strong>${unmapped} unmapped</strong>. The delivered counts shown will be credited to the rider you choose.</p>
-    <div class="unmapped-list">
-      ${couriers.map((courier) => {
+  const named = couriers.filter((courier) => !courier.is_pool);
+  const unmapped = named.filter((courier) => !courier.operator_id).length;
+  const poolRows = couriers.filter((courier) => courier.is_pool);
+  const poolDelivered = poolRows.reduce((sum, courier) => sum + Number(courier.delivered || 0), 0);
+  // Couriers are grouped by site — a name is only unique within a site, so "Odeh"
+  // at two sites is two different people to confirm separately.
+  const sites = [...new Set(couriers.map((courier) => courier.delivery_site || "(no site)"))];
+  const groups = sites.map((site) => `
+    <div class="mapper-site">
+      <h4>${escapeHtml(site)}</h4>
+      ${couriers.filter((courier) => (courier.delivery_site || "(no site)") === site).map((courier) => {
+        const index = couriers.indexOf(courier);
         const name = courier.courier_display || "(no courier)";
+        const counts = `${Number(courier.delivered)}/${Number(courier.waybills)} delivered${Number(courier.out_for_delivery) ? ` · ${Number(courier.out_for_delivery)} out` : ""}`;
+        if (courier.is_pool) {
+          return `<div class="unmapped-row pool">
+            <strong>${escapeHtml(name)}</strong>
+            <small>${counts}</small>
+            <span class="pill">pool · unassigned — counts for site/finance, never one rider</span>
+          </div>`;
+        }
         const mapped = Boolean(courier.operator_id);
-        return `<div class="unmapped-row" data-courier="${escapeHtml(name)}">
+        return `<div class="unmapped-row" data-row="${index}">
           <strong>${escapeHtml(name)}</strong>
-          <small>${Number(courier.delivered)}/${Number(courier.waybills)} delivered${Number(courier.out_for_delivery) ? ` · ${Number(courier.out_for_delivery)} out` : ""}</small>
+          <small>${counts}</small>
           ${mapped ? `<span class="pill resolved">→ ${escapeHtml(personName(courier.person_id))}</span>` : ""}
-          <select data-mapper-op="${escapeHtml(name)}">${mapped ? "" : `<option value="">— choose rider —</option>`}${operatorPickerOptions(courier.operator_id)}</select>
-          <button type="button" class="linklike" data-mapper-map="${escapeHtml(name)}">${mapped ? "Change" : "Map"}</button>
+          <select data-mapper-op="${index}">${mapped ? "" : `<option value="">— choose rider —</option>`}${operatorPickerOptions(courier.operator_id)}</select>
+          <button type="button" class="linklike" data-mapper-map="${index}">${mapped ? "Change" : "Map"}</button>
         </div>`;
       }).join("")}
-    </div>`;
+    </div>`).join("");
+  el.mapperResult.innerHTML = `
+    <p class="section-intro">${named.length} named courier${named.length === 1 ? "" : "s"} · <strong>${unmapped} unmapped</strong>${poolRows.length ? ` · pool = ${poolDelivered} delivered (unassigned)` : ""}. Confirm each rider by phone/NIN before mapping; mapping credits all their stored deliveries.</p>
+    ${groups}`;
 }
 
 async function loadMapper() {
@@ -1831,19 +1848,21 @@ async function loadMapper() {
   }
 }
 
-async function mapperMap(courier, operatorId) {
+async function mapperMap(courierRow, operatorId) {
   const customerId = el.mapperCustomer.value;
   const riderName = personName(state.operators.find((operator) => operator.operator_id === operatorId)?.person_id);
+  const name = courierRow.courier_display || "";
   try {
     const result = await ops("/ops/v1/delivery-courier-aliases", {
       method: "POST",
       headers: { "Idempotency-Key": key("courier-alias") },
-      body: JSON.stringify({ courier_name: courier, operator_id: operatorId, delivery_customer_id: customerId })
+      body: JSON.stringify({ courier_name: name, operator_id: operatorId, delivery_customer_id: customerId, delivery_site: courierRow.delivery_site || null })
     });
     const backfill = result.backfill || {};
     const credited = Number(backfill.delivered_credited || 0);
     const days = Number(backfill.days_reattributed || 0);
-    setNotice(`Mapped "${courier}" → ${riderName}. Credited ${credited} delivery${credited === 1 ? "" : "ies"} across ${days} day${days === 1 ? "" : "s"} into their pay, pace and points.`);
+    const site = courierRow.delivery_site ? ` @ ${courierRow.delivery_site}` : "";
+    setNotice(`Mapped "${name}"${site} → ${riderName}. Credited ${credited} delivery${credited === 1 ? "" : "ies"} across ${days} day${days === 1 ? "" : "s"} into their pay, pace and points.`);
     await loadMapper();
     await refresh().catch(showError);
   } catch (error) {
@@ -1867,10 +1886,12 @@ if (el.mapperLoad) el.mapperLoad.addEventListener("click", loadMapper);
 if (el.mapperResult) el.mapperResult.addEventListener("click", (event) => {
   const map = event.target.closest("[data-mapper-map]");
   if (!map) return;
-  const courier = map.dataset.mapperMap;
-  const operatorId = el.mapperResult.querySelector(`[data-mapper-op="${CSS.escape(courier)}"]`)?.value;
+  const index = Number(map.dataset.mapperMap);
+  const courierRow = mapperCouriers[index];
+  if (!courierRow) return;
+  const operatorId = el.mapperResult.querySelector(`[data-mapper-op="${index}"]`)?.value;
   if (!operatorId) { setNotice("Choose a rider first — confirm by phone/NIN.", true); return; }
-  mapperMap(courier, operatorId);
+  mapperMap(courierRow, operatorId);
 });
 if (el.checkinApprovals) el.checkinApprovals.addEventListener("click", (event) => {
   const approve = event.target.closest("[data-approve-checkin]");
