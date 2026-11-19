@@ -56,6 +56,7 @@ const el = Object.fromEntries([
   "dialogCostField", "dialogCost", "checkinApprovals", "importCustomer",
   "attendanceRows", "attendanceSummary",
   "importDate", "importFile", "importRun", "importResult",
+  "mapperCustomer", "mapperFrom", "mapperTo", "mapperLoad", "mapperResult",
   "pointsRiderSelect", "pointsLedger", "topPerformerCard"
 ].map((id) => [id, document.getElementById(id)]));
 
@@ -1529,6 +1530,7 @@ function render() {
   renderCheckinApprovals();
   renderAttendance();
   renderImportControls();
+  renderMapperControls();
   renderVehicleMap();
   if (openOperatorId) renderOperatorDialog(openOperatorId);
 }
@@ -1746,6 +1748,109 @@ async function mapCourier(courier, operatorId, customerId) {
   }
 }
 
+/* ---------- Standalone courier → rider mapper ----------
+   Used periodically as riders are onboarded onto a delivery platform. Unlike
+   the import panel it is not tied to running an import: it lists every courier
+   seen over a date range and lets you map (or re-point) each to a real rider,
+   confirmed by phone + NIN. Mapping backfills all stored deliveries for that
+   courier into the rider's pay/pace/points (handled server-side). */
+let mapperCouriers = [];
+
+// Rich operator options carrying the identity signals a human needs to pick the
+// right rider deliberately — phone and NIN tail — never a name-only guess.
+function operatorPickerOptions(selectedId) {
+  return state.operators
+    .map((operator) => {
+      const person = state.people.find((candidate) => candidate.person_id === operator.person_id) || {};
+      const phone = person.phone ? `☎ ${person.phone}` : "no phone";
+      const ninTail = person.nin ? ` · NIN …${String(person.nin).slice(-4)}` : "";
+      const amoeba = String(operator.amoeba_id || "").replace("amoeba_", "");
+      const label = `${personName(operator.person_id)} · ${amoeba} · ${phone}${ninTail}`;
+      return `<option value="${escapeHtml(operator.operator_id)}"${operator.operator_id === selectedId ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    })
+    .join("");
+}
+
+function renderMapperControls() {
+  if (!el.mapperCustomer) return;
+  const customers = state.deliveryCustomers.filter((customer) => customer.status === "active");
+  const current = el.mapperCustomer.value;
+  el.mapperCustomer.innerHTML = customers.map((customer) =>
+    `<option value="${escapeHtml(customer.delivery_customer_id)}">${escapeHtml(customer.name)}</option>`).join("");
+  if (current) el.mapperCustomer.value = current;
+  if (!el.mapperTo.value) el.mapperTo.value = state.dateTo || lagosToday();
+  if (!el.mapperFrom.value) {
+    const anchor = new Date(`${el.mapperTo.value}T00:00:00`);
+    anchor.setDate(anchor.getDate() - 13); // default to a two-week look-back
+    el.mapperFrom.value = anchor.toISOString().slice(0, 10);
+  }
+}
+
+function renderMapper() {
+  if (!el.mapperResult) return;
+  const couriers = mapperCouriers;
+  if (!couriers.length) {
+    el.mapperResult.innerHTML = `<p class="empty">No couriers seen in this range. Widen the dates and press "Show couriers".</p>`;
+    return;
+  }
+  const unmapped = couriers.filter((courier) => !courier.operator_id).length;
+  el.mapperResult.innerHTML = `
+    <p class="section-intro">${couriers.length} courier${couriers.length === 1 ? "" : "s"} seen · <strong>${unmapped} unmapped</strong>. The delivered counts shown will be credited to the rider you choose.</p>
+    <div class="unmapped-list">
+      ${couriers.map((courier) => {
+        const name = courier.courier_display || "(no courier)";
+        const mapped = Boolean(courier.operator_id);
+        return `<div class="unmapped-row" data-courier="${escapeHtml(name)}">
+          <strong>${escapeHtml(name)}</strong>
+          <small>${Number(courier.delivered)}/${Number(courier.waybills)} delivered${Number(courier.out_for_delivery) ? ` · ${Number(courier.out_for_delivery)} out` : ""}</small>
+          ${mapped ? `<span class="pill resolved">→ ${escapeHtml(personName(courier.person_id))}</span>` : ""}
+          <select data-mapper-op="${escapeHtml(name)}">${mapped ? "" : `<option value="">— choose rider —</option>`}${operatorPickerOptions(courier.operator_id)}</select>
+          <button type="button" class="linklike" data-mapper-map="${escapeHtml(name)}">${mapped ? "Change" : "Map"}</button>
+        </div>`;
+      }).join("")}
+    </div>`;
+}
+
+async function loadMapper() {
+  const customerId = el.mapperCustomer.value;
+  const from = el.mapperFrom.value;
+  const to = el.mapperTo.value;
+  if (!customerId) { setNotice("Pick the delivery customer.", true); return; }
+  if (!from || !to) { setNotice("Pick a from and to date.", true); return; }
+  el.mapperLoad.disabled = true;
+  el.mapperLoad.textContent = "Loading…";
+  try {
+    const res = await ops(`/ops/v1/delivery-imports/couriers?date_from=${from}&date_to=${to}&customer_id=${encodeURIComponent(customerId)}`);
+    mapperCouriers = res.data || [];
+    renderMapper();
+  } catch (error) {
+    showError(error);
+  } finally {
+    el.mapperLoad.disabled = false;
+    el.mapperLoad.textContent = "Show couriers";
+  }
+}
+
+async function mapperMap(courier, operatorId) {
+  const customerId = el.mapperCustomer.value;
+  const riderName = personName(state.operators.find((operator) => operator.operator_id === operatorId)?.person_id);
+  try {
+    const result = await ops("/ops/v1/delivery-courier-aliases", {
+      method: "POST",
+      headers: { "Idempotency-Key": key("courier-alias") },
+      body: JSON.stringify({ courier_name: courier, operator_id: operatorId, delivery_customer_id: customerId })
+    });
+    const backfill = result.backfill || {};
+    const credited = Number(backfill.delivered_credited || 0);
+    const days = Number(backfill.days_reattributed || 0);
+    setNotice(`Mapped "${courier}" → ${riderName}. Credited ${credited} delivery${credited === 1 ? "" : "ies"} across ${days} day${days === 1 ? "" : "s"} into their pay, pace and points.`);
+    await loadMapper();
+    await refresh().catch(showError);
+  } catch (error) {
+    showError(error);
+  }
+}
+
 el.hospitalToggle?.addEventListener("change", async () => { await ensureHospitals(); renderHospitalLayer(); });
 el.hospitalTypeFilter?.addEventListener("change", renderHospitalLayer);
 
@@ -1757,6 +1862,15 @@ if (el.importResult) el.importResult.addEventListener("click", (event) => {
     const operatorId = el.importResult.querySelector(`[data-map-operator="${CSS.escape(courier)}"]`)?.value;
     if (operatorId) mapCourier(courier, operatorId, el.importCustomer.value);
   }
+});
+if (el.mapperLoad) el.mapperLoad.addEventListener("click", loadMapper);
+if (el.mapperResult) el.mapperResult.addEventListener("click", (event) => {
+  const map = event.target.closest("[data-mapper-map]");
+  if (!map) return;
+  const courier = map.dataset.mapperMap;
+  const operatorId = el.mapperResult.querySelector(`[data-mapper-op="${CSS.escape(courier)}"]`)?.value;
+  if (!operatorId) { setNotice("Choose a rider first — confirm by phone/NIN.", true); return; }
+  mapperMap(courier, operatorId);
 });
 if (el.checkinApprovals) el.checkinApprovals.addEventListener("click", (event) => {
   const approve = event.target.closest("[data-approve-checkin]");

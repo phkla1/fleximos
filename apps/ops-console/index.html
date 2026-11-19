@@ -192,6 +192,18 @@
           <div id="importResult" class="import-result"></div>
         </details>
 
+        <details class="management-panel" id="courierMapperPanel">
+          <summary>Map couriers to riders</summary>
+          <p class="section-intro">Delivery platforms name the courier in free text (e.g. "ODEH"). Map each courier to the real rider <strong>once</strong>, when they're onboarded onto that platform. Mapping <strong>retroactively credits every delivery already stored for that name</strong> — across all dates, not just today — into the rider's pay, pace and Flexi Points. Re-pointing a courier to a different rider moves the credit. Confirm the right rider by <strong>phone and NIN</strong>, shown on each option — never by name alone.</p>
+          <div class="fuel-form">
+            <label>Customer<select id="mapperCustomer"></select></label>
+            <label>From<input id="mapperFrom" type="date" /></label>
+            <label>To<input id="mapperTo" type="date" /></label>
+            <button type="button" id="mapperLoad">Show couriers</button>
+          </div>
+          <div id="mapperResult" class="import-result"></div>
+        </details>
+
         <details class="management-panel">
           <summary>Create a delivery batch</summary>
           <form id="deliveryBatchForm" class="fuel-form">

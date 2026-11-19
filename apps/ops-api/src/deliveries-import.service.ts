@@ -107,7 +107,10 @@ export class DeliveriesImportService {
       );
       const updated = { ...existing, operator_id: operator.operator_id, display_seen: courierName, updated_at: timestamp };
       await this.ops.audit("delivery_courier_alias.updated", "delivery_courier_alias", existing.alias_id, existing, updated, actorPersonId);
-      return updated;
+      // Re-attribute: the raw store is recomputed for every day this courier
+      // touches, which moves credit off the previous operator and onto the new.
+      const backfill = await this.backfillCourier(courierNorm, customerId, actorPersonId);
+      return { ...updated, backfill };
     }
     const record = {
       alias_id: this.id("calias"),
@@ -126,7 +129,9 @@ export class DeliveriesImportService {
       Object.values(record)
     );
     await this.ops.audit("delivery_courier_alias.created", "delivery_courier_alias", record.alias_id, null, record, actorPersonId);
-    return record;
+    // Credit every delivery this courier already accrued before being mapped.
+    const backfill = await this.backfillCourier(courierNorm, customerId, actorPersonId);
+    return { ...record, backfill };
   }
 
   private async resolveOperator(customerId: string, courierNorm: string) {
@@ -140,6 +145,148 @@ export class DeliveriesImportService {
       [courierNorm, customerId]
     );
     return row || null;
+  }
+
+  /* ---------------- backfill / recompute from the raw store ----------------
+     Attribution (the batch + assignment rows that feed pay / pace / Flexi
+     Points via operatorScheduleForDate) is written at import time, and ONLY for
+     couriers that are already mapped. A courier mapped *after* their deliveries
+     were ingested would otherwise never be credited — exactly the onboarding
+     case (a rider delivers for days as a free-text name before anyone maps it).
+     So when an alias is created or changed we replay attribution over the raw
+     waybill store (ops_speedaf_waybills) for every day that courier appears,
+     rebuilding each affected day from scratch. A full per-day recompute (rather
+     than an incremental add) makes it idempotent and makes re-mapping correct:
+     the old operator's credit for those days falls away, the new one's appears. */
+
+  // Which (customer, date) pairs a courier's stored waybills touch. Scoped to
+  // the alias's customer when it is customer-specific; a global alias spans
+  // every customer that has seen the name.
+  private async courierStoreDates(courierNorm: string, aliasCustomerId: string | null) {
+    const params: unknown[] = [courierNorm];
+    let clause = "w.courier_norm = $1";
+    if (aliasCustomerId) { params.push(aliasCustomerId); clause += ` AND w.delivery_customer_id = $${params.length}`; }
+    const rows = await this.db.many<any>(
+      `SELECT DISTINCT w.delivery_customer_id, w.batch_date
+       FROM ops_speedaf_waybills w WHERE ${clause}`,
+      params
+    );
+    const byCustomer = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const set = byCustomer.get(row.delivery_customer_id) || new Set<string>();
+      set.add(this.dayKey(row.batch_date));
+      byCustomer.set(row.delivery_customer_id, set);
+    }
+    return byCustomer;
+  }
+
+  private dayKey(value: unknown): string {
+    const text = String(value || "");
+    const m = text.match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : text;
+  }
+
+  // Rebuild the import-owned attribution for one customer on one day from the
+  // raw waybill store. Returns per-operator delivered counts actually credited.
+  private async reattributeDay(customerId: string, date: string, actorPersonId: string) {
+    // 1. Raw tallies for the day, grouped by courier.
+    const courierRows = await this.db.many<any>(
+      `SELECT w.courier_norm,
+        COUNT(*) AS assigned,
+        SUM(CASE WHEN w.status_class='delivered' THEN 1 ELSE 0 END) AS delivered,
+        SUM(CASE WHEN w.status_class='exception' THEN 1 ELSE 0 END) AS failed,
+        SUM(CASE WHEN w.status_class='returned' THEN 1 ELSE 0 END) AS returned
+       FROM ops_speedaf_waybills w
+       WHERE w.delivery_customer_id=$1 AND w.batch_date=$2 AND w.courier_norm IS NOT NULL
+       GROUP BY w.courier_norm`,
+      [customerId, date]
+    );
+
+    // 2. Resolve each courier to one operator and sum per operator (two Speedaf
+    //    names for the same rider fold together), tracking the amoeba for batching.
+    const perOperator = new Map<string, { amoebaId: string; assigned: number; delivered: number; failed: number; returned: number }>();
+    for (const row of courierRows) {
+      const resolved = await this.resolveOperator(customerId, row.courier_norm);
+      if (!resolved) continue; // still unmapped — stays uncredited
+      const entry = perOperator.get(String(resolved.operator_id))
+        || { amoebaId: String(resolved.amoeba_id), assigned: 0, delivered: 0, failed: 0, returned: 0 };
+      entry.assigned += Number(row.assigned);
+      entry.delivered += Number(row.delivered);
+      entry.failed += Number(row.failed);
+      entry.returned += Number(row.returned);
+      perOperator.set(String(resolved.operator_id), entry);
+    }
+
+    // 3. Which operators currently hold import-owned assignments for this day —
+    //    so we can remove any that no longer resolve here (re-map / unmap).
+    const existing = await this.db.many<any>(
+      `SELECT a.assignment_id, a.operator_id, a.batch_id
+       FROM ops_delivery_assignments a
+       JOIN ops_delivery_batches b ON b.batch_id = a.batch_id
+       WHERE b.delivery_customer_id=$1 AND b.batch_date=$2 AND b.manifest_ref='speedaf-import'`,
+      [customerId, date]
+    );
+
+    // 4. Upsert the operators that belong here now.
+    const receivedByBatch = new Map<string, number>();
+    const credited: Array<{ operator_id: string; delivered: number }> = [];
+    for (const [operatorId, tally] of perOperator) {
+      const batch = await this.importBatchFor(customerId, tally.amoebaId, date, actorPersonId);
+      await this.upsertAssignment(batch.batch_id, operatorId, tally, actorPersonId, /* exact */ true);
+      receivedByBatch.set(batch.batch_id, (receivedByBatch.get(batch.batch_id) || 0) + tally.assigned);
+      credited.push({ operator_id: operatorId, delivered: tally.delivered });
+    }
+
+    // 5. Remove stale import-owned assignments (an operator that lost the day).
+    for (const row of existing) {
+      if (perOperator.has(String(row.operator_id))) continue;
+      await this.db.exec("DELETE FROM ops_delivery_assignments WHERE assignment_id=$1", [row.assignment_id]);
+      await this.ops.audit("delivery_assignment.recompute_removed", "delivery_assignment", row.assignment_id, row, null, actorPersonId);
+    }
+
+    // 6. Roll the received/sorted counts back onto each touched batch.
+    for (const [batchId, received] of receivedByBatch) {
+      await this.db.exec(
+        `UPDATE ops_delivery_batches
+         SET expected_count = GREATEST(expected_count, $2), received_count = $2,
+             sorted_count = GREATEST(sorted_count, $2), updated_at = $3
+         WHERE batch_id = $1`,
+        [batchId, received, this.now()]
+      );
+    }
+    return credited;
+  }
+
+  // Replay attribution for a courier across every stored day it touches, after
+  // its alias is created or changed. Returns a compact summary for the UI.
+  private async backfillCourier(courierNorm: string, aliasCustomerId: string | null, actorPersonId: string) {
+    const byCustomer = await this.courierStoreDates(courierNorm, aliasCustomerId);
+    let days = 0;
+    const operators = new Set<string>();
+    for (const [customerId, dates] of byCustomer) {
+      for (const date of dates) {
+        days += 1;
+        const credited = await this.reattributeDay(customerId, date, actorPersonId);
+        for (const row of credited) operators.add(row.operator_id);
+      }
+    }
+    // This courier's OWN stored deliveries — the honest "credited" figure for
+    // the UI (reattributeDay returns each operator's blended daily total, which
+    // can include other couriers that share the rider).
+    const ownParams: unknown[] = [courierNorm];
+    let ownClause = "courier_norm = $1";
+    if (aliasCustomerId) { ownParams.push(aliasCustomerId); ownClause += ` AND delivery_customer_id = $${ownParams.length}`; }
+    const own = await this.db.one<any>(
+      `SELECT COUNT(*) FILTER (WHERE status_class='delivered') AS delivered, COUNT(*) AS waybills
+       FROM ops_speedaf_waybills WHERE ${ownClause}`,
+      ownParams
+    );
+    return {
+      days_reattributed: days,
+      delivered_credited: Number(own?.delivered || 0),
+      waybills_seen: Number(own?.waybills || 0),
+      operators_touched: operators.size
+    };
   }
 
   /* ---------------- import ingest ---------------- */
@@ -202,18 +349,23 @@ export class DeliveriesImportService {
     batchId: string,
     operatorId: string,
     counts: { assigned: number; delivered: number; failed: number; returned: number },
-    actorPersonId: string
+    actorPersonId: string,
+    exact = false
   ) {
     const timestamp = this.now();
     // Import is authoritative for its own batch: it sets the full count set,
     // overwriting a prior import of the same day (idempotent re-capture).
+    // `exact` mode (used by the backfill recompute, where the raw waybill store
+    // is the single source of truth) sets assigned_count outright instead of
+    // GREATEST — so a count that legitimately shrinks (e.g. a courier was
+    // re-mapped away) is reflected rather than frozen at its old high-water mark.
     await this.db.exec(
       `INSERT INTO ops_delivery_assignments
         (assignment_id, batch_id, operator_id, assigned_count, delivered_count, failed_count,
          returned_count, status, counts_source, updated_by_person_id, created_at, updated_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'customer_app_import',$9,$10,$10)
        ON CONFLICT (batch_id, operator_id) DO UPDATE SET
-        assigned_count = GREATEST(EXCLUDED.assigned_count, ops_delivery_assignments.assigned_count),
+        assigned_count = ${exact ? "EXCLUDED.assigned_count" : "GREATEST(EXCLUDED.assigned_count, ops_delivery_assignments.assigned_count)"},
         delivered_count = EXCLUDED.delivered_count,
         failed_count = EXCLUDED.failed_count,
         returned_count = EXCLUDED.returned_count,
