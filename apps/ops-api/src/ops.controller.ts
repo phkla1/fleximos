@@ -219,7 +219,9 @@ export class OpsController {
   ) {
     const actor = await this.auth(req);
     this.identity.requireOperatorApprover(actor);
-    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.approveContract(personId, actor.person_id));
+    // Owner/root (system admin) overrides every onboarding guard, including
+    // separation-of-duties (approver ≠ creator). Owner decision 26 Nov 2026.
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.approveContract(personId, actor.person_id, this.identity.isSystemAdmin(actor)));
   }
 
   @ApiTags("Operator contracts")

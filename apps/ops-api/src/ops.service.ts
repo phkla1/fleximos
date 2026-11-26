@@ -727,7 +727,7 @@ export class OpsService {
   // Final approver activates. Requires guarantor on the person + approver ≠ creator.
   // On approval the operational (unassigned, active) operator record is created so the
   // operator can use the app; the ops-supervisor assigns amoeba/vehicle afterwards.
-  async approveContract(personId: string, actorPersonId: string) {
+  async approveContract(personId: string, actorPersonId: string, actorIsSystemAdmin = false) {
     const row: any = await this.contractRow(personId);
     if (!row) throw new BadRequestException("This operator has not accepted a contract yet.");
     if (row.status === "rejected") throw new BadRequestException("This operator was rejected and cannot be approved.");
@@ -736,7 +736,10 @@ export class OpsService {
     if (!(await this.guarantorPresent(personId))) {
       throw new BadRequestException("Guarantor documentation is incomplete — upload it on the person record before approving.");
     }
-    if (row.created_by && row.created_by === actorPersonId) {
+    // Separation-of-duties: a normal approver can't approve an operator they created.
+    // Owner/root (system admin) overrides this — they override every onboarding guard
+    // except the guarantor-on-file requirement (owner decision 26 Nov 2026).
+    if (!actorIsSystemAdmin && row.created_by && row.created_by === actorPersonId) {
       throw new ForbiddenException("You created this operator, so someone else holding operator:approve must approve it.");
     }
     const timestamp = this.now();
