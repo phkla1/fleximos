@@ -259,9 +259,11 @@ async function initDb() {
     );
 
     -- Back-populate links from the existing one-amoeba-per-site rows (idempotent).
+    -- Skip sites whose legacy amoeba_id is NULL: those have moved to the M:N model and
+    -- their links already live in amoeba_site_links (inserting NULL would violate NOT NULL).
     INSERT INTO amoeba_site_links (amoeba_id, site_id, is_primary, created_at, updated_at)
     SELECT amoeba_id, site_id, is_primary, created_at, updated_at FROM amoeba_sites s
-    WHERE NOT EXISTS (
+    WHERE s.amoeba_id IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM amoeba_site_links l WHERE l.amoeba_id = s.amoeba_id AND l.site_id = s.site_id
     );
 
