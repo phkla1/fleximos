@@ -51,7 +51,10 @@ const documentMaxBytes = 10 * 1024 * 1024;
 const documentOwnerKinds: Record<string, string> = {
   operator: "operator_document",
   vehicle: "vehicle_document",
-  fuel_issue: "fuel_receipt"
+  fuel_issue: "fuel_receipt",
+  // Personnel documents attached to the foundation person (e.g. the guarantor PDF,
+  // uploaded by HR during onboarding). HR/system-admin only.
+  person: "operator_document"
 };
 const documentKinds = new Set(Object.values(documentOwnerKinds));
 
@@ -294,6 +297,11 @@ export class DepthService {
       const row = await this.db.one<any>("SELECT operator_id, person_id, amoeba_id FROM ops_operators WHERE operator_id = $1", [ownerId]);
       if (!row) throw new NotFoundException("Operator not found.");
       return { person_id: row.person_id as string | null, amoeba_id: row.amoeba_id as string | null };
+    }
+    if (ownerType === "person") {
+      // The person lives in foundation; we only record the link here. HR/system-admin
+      // only (no amoeba → supervisors get no access via the fallthrough check).
+      return { person_id: ownerId, amoeba_id: null };
     }
     if (ownerType === "vehicle") {
       const row = await this.db.one<any>("SELECT vehicle_id, amoeba_id FROM ops_vehicles WHERE vehicle_id = $1", [ownerId]);

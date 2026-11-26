@@ -36,7 +36,7 @@ const db = {
 
 const allowedPersonStatuses = new Set(["active", "inactive", "suspended"]);
 const allowedUserStatuses = new Set(["active", "inactive", "suspended"]);
-const allowedAssignmentRoles = new Set(["manager", "finance", "supervisor", "operator"]);
+const allowedAssignmentRoles = new Set(["manager", "finance", "supervisor", "operator", "operator:approve"]);
 const allowedScopeTypes = new Set(["company", "amoeba", "site", "team"]);
 const allowedAssignmentStatuses = new Set(["active", "inactive"]);
 const allowedAmoebaClassifications = new Set(["operating", "shared_services", "investment"]);
@@ -128,6 +128,10 @@ async function initDb() {
     );
 
     ALTER TABLE people ADD COLUMN IF NOT EXISTS nin TEXT UNIQUE;
+    -- Contract merge fields live on the person (spec: operator-contract-activation).
+    -- Address is compulsory for all personnel; licence is operator-specific (drivers).
+    ALTER TABLE people ADD COLUMN IF NOT EXISTS residential_address TEXT;
+    ALTER TABLE people ADD COLUMN IF NOT EXISTS drivers_licence_no TEXT;
 
     CREATE TABLE IF NOT EXISTS users (
       user_id TEXT PRIMARY KEY,
@@ -144,6 +148,11 @@ async function initDb() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_set_by TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_failed_count INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ;
+    -- Operator pay class (rider/driver), set when the operator role is granted. Drives
+    -- which contract template the operator accepts.
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS operator_class TEXT;
+    -- Original creator of the login (for the approver≠creator separation-of-duties check).
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by TEXT;
 
     -- Login sessions: opaque access + refresh tokens stored as SHA-256 hashes,
     -- with real expiry and server-side revocation. Replaces the old non-expiring,
@@ -605,6 +614,16 @@ function assertSystemAdmin(auth, res) {
   return false;
 }
 
+// Owner/root only — distinct from system-admin (which also admits `admin`/HR).
+// Used to gate granting the operator:approve permission: if HR admins could grant
+// it they could manufacture a rubber-stamp approver and defeat the onboarding gate.
+function isOwnerActor(auth) {
+  if (auth.kind === "service") return true;
+  if (auth.kind === "service_account" && (auth.scopes || []).some((scope) => scope === "identity:*")) return true;
+  return auth.kind === "user" && (auth.user.roles || []).some((role) => role === "owner");
+}
+const OWNER_ONLY_ROLES = new Set(["operator:approve"]);
+
 async function assertIdempotency(req, res) {
   const key = req.headers["idempotency-key"];
   if (typeof key === "string" && key.length >= 8) return key;
@@ -664,6 +683,10 @@ function hasPhone(body) {
 function validatePersonInput(body, partial = false) {
   const details = [];
   if (!partial && !body.display_name) details.push({ field: "display_name", reason: "required" });
+  // Address is compulsory for all personnel (contract merge field + general record).
+  if (!partial && (!body.residential_address || !String(body.residential_address).trim())) {
+    details.push({ field: "residential_address", reason: "required" });
+  }
   if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) details.push({ field: "email", reason: "invalid_email" });
   if (body.nin && !/^\d{11}$/.test(String(body.nin))) details.push({ field: "nin", reason: "invalid_nin_must_be_11_digits" });
   if (hasPhone(body) && !normalizeNgPhone(body.phone)) details.push({ field: "phone", reason: "invalid_phone_must_be_ng_mobile" });
@@ -878,14 +901,16 @@ async function handleIdentity(req, res, parts) {
         phone: normalizedPhone,
         email: body.email || null,
         nin: body.nin ? String(body.nin) : null,
+        residential_address: body.residential_address ? String(body.residential_address).trim() : null,
+        drivers_licence_no: body.drivers_licence_no ? String(body.drivers_licence_no).trim() : null,
         global_status: body.global_status || "active",
         created_at: timestamp,
         updated_at: timestamp
       };
       await exec(
         `INSERT INTO people
-          (person_id, legal_name, display_name, phone, email, nin, global_status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          (person_id, legal_name, display_name, phone, email, nin, residential_address, drivers_licence_no, global_status, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           person.person_id,
           person.legal_name,
@@ -893,6 +918,8 @@ async function handleIdentity(req, res, parts) {
           person.phone,
           person.email,
           person.nin,
+          person.residential_address,
+          person.drivers_licence_no,
           person.global_status,
           person.created_at,
           person.updated_at
@@ -942,9 +969,13 @@ async function handleIdentity(req, res, parts) {
           email = $5,
           nin = $6,
           global_status = $7,
+          residential_address = $9,
+          drivers_licence_no = $10,
           updated_at = $8
          WHERE person_id = $1`,
-        [id, updated.legal_name, updated.display_name, updated.phone, updated.email, updated.nin ? String(updated.nin) : null, updated.global_status, updated.updated_at]
+        [id, updated.legal_name, updated.display_name, updated.phone, updated.email, updated.nin ? String(updated.nin) : null, updated.global_status, updated.updated_at,
+         updated.residential_address ? String(updated.residential_address).trim() : null,
+         updated.drivers_licence_no ? String(updated.drivers_licence_no).trim() : null]
       );
       await addHistory("person", id, auth.actor_person_id, "updated", body);
       return { status: 200, body: updated };
@@ -967,6 +998,30 @@ async function handleIdentity(req, res, parts) {
     if (await one("SELECT user_id FROM users WHERE person_id = $1 AND status = 'active'", [body.person_id])) {
       return error(res, 409, "duplicate_user", "This person already has an active user account — edit that account instead of creating another.");
     }
+    // Operator onboarding gate: when the operator role is granted, HR must pick the
+    // class (rider/driver) and the person's merge fields must be complete — otherwise
+    // error back to the person record. operator_class also marks this as a NEW operator
+    // that must go through the contract flow (existing operators have it null).
+    const isOperator = Array.isArray(body.roles) && body.roles.includes("operator");
+    let operatorClass = null;
+    if (isOperator) {
+      operatorClass = String(body.operator_class || "").toLowerCase();
+      if (!["rider", "driver"].includes(operatorClass)) {
+        return error(res, 400, "validation_failed", "Choose rider or driver for an operator.", [{ field: "operator_class", reason: "required" }]);
+      }
+      const person = await one("SELECT * FROM people WHERE person_id = $1", [body.person_id]);
+      const missing = [];
+      if (!person.residential_address || !String(person.residential_address).trim()) missing.push("residential address");
+      if (!person.nin) missing.push("NIN");
+      if (!person.phone) missing.push("phone");
+      if (!person.legal_name) missing.push("legal name");
+      if (operatorClass === "driver" && !person.drivers_licence_no) missing.push("driver's licence no.");
+      if (missing.length) {
+        return error(res, 400, "person_incomplete",
+          `This person's details are incomplete for an operator. Complete them on the person record first — missing: ${missing.join(", ")}.`,
+          missing.map((f) => ({ field: f, reason: "required_on_person" })));
+      }
+    }
     const response = await onceForIdempotency(key, async () => {
       const timestamp = now();
       // Every account is issued a 6-digit sign-in PIN at creation; the plaintext
@@ -978,13 +1033,15 @@ async function handleIdentity(req, res, parts) {
         person_id: body.person_id,
         roles: body.roles || [],
         status: body.status || "active",
+        operator_class: operatorClass,
+        created_by: auth.actor_person_id,
         created_at: timestamp,
         updated_at: timestamp
       };
       await exec(
-        `INSERT INTO users (user_id, person_id, roles, status, created_at, updated_at, pin_hash, pin_set_at, pin_set_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [user.user_id, user.person_id, user.roles, user.status, user.created_at, user.updated_at,
+        `INSERT INTO users (user_id, person_id, roles, status, operator_class, created_by, created_at, updated_at, pin_hash, pin_set_at, pin_set_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [user.user_id, user.person_id, user.roles, user.status, user.operator_class, user.created_by, user.created_at, user.updated_at,
          hashPin(pin), timestamp, auth.actor_person_id]
       );
       await addHistory("user", user.user_id, auth.actor_person_id, "created", user);
@@ -1103,6 +1160,23 @@ async function handleIdentity(req, res, parts) {
     const body = await readBody(req);
     const details = await validateRoleAssignment(body);
     if (details.length) return error(res, 400, "validation_failed", "Role assignment request is invalid.", details);
+    if (OWNER_ONLY_ROLES.has(body.role) && !isOwnerActor(auth)) {
+      return error(res, 403, "forbidden", "Only an owner can grant the operator-approver permission.");
+    }
+    // Approvers are managers: operator:approve is only meaningful for someone who holds
+    // the Manager SYSTEM role (set in Users & roles) — that is what lets them open the
+    // Manager console where approvals happen. Owner/admin already approve inherently
+    // (isSystemAdmin), so the grant is redundant for them.
+    if (body.role === "operator:approve") {
+      const targetUser = await one("SELECT roles FROM users WHERE person_id = $1 AND status = 'active'", [body.person_id]);
+      const roles = Array.isArray(targetUser?.roles) ? targetUser.roles : [];
+      if (roles.includes("owner") || roles.includes("admin")) {
+        return error(res, 400, "already_approves", "The owner and HR admins already approve operators — no grant is needed for them.");
+      }
+      if (!roles.includes("manager")) {
+        return error(res, 400, "not_a_manager", "Give this person the Manager role in Users & roles first — only a manager can hold the operator-approver permission.");
+      }
+    }
     const existing = await one(
       `SELECT role_assignment_id FROM role_assignments
        WHERE person_id=$1 AND role=$2 AND scope_type=$3
@@ -1155,6 +1229,10 @@ async function handleIdentity(req, res, parts) {
     const assignment = await one("SELECT * FROM role_assignments WHERE role_assignment_id=$1", [id]);
     if (!assignment) return error(res, 404, "not_found", "Role assignment not found.");
     const body = await readBody(req);
+    // Changing (including revoking) an operator:approve grant is owner-only too.
+    if ((OWNER_ONLY_ROLES.has(assignment.role) || OWNER_ONLY_ROLES.has(body.role)) && !isOwnerActor(auth)) {
+      return error(res, 403, "forbidden", "Only an owner can change the operator-approver permission.");
+    }
     const candidate = { ...assignment, ...body };
     const details = await validateRoleAssignment(candidate, true);
     if (details.length) return error(res, 400, "validation_failed", "Role assignment update is invalid.", details);
@@ -1188,6 +1266,7 @@ async function handleIdentity(req, res, parts) {
         roles: auth.user.roles,
         role_assignments: roleAssignments,
         status: auth.user.status,
+        operator_class: auth.user.operator_class || null,
         person
       });
     }

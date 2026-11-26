@@ -124,6 +124,52 @@ export class OpsController {
     return { data: operators.find((o: any) => o.person_id === actor.person_id) || null };
   }
 
+  // The signed-in operator's own agreement (gate + rendered text to accept). Keyed on
+  // the person+user, not an ops_operators record.
+  @ApiTags("Operator contracts")
+  @ApiBearerAuth()
+  @Get("ops/v1/my-contract")
+  async myContract(@Req() req: Request) {
+    const actor = await this.auth(req);
+    return this.ops.myContract(actor);
+  }
+
+  @ApiTags("Operator contracts")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Operator accepts their own agreement" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/my-contract/accept")
+  async acceptMyContract(
+    @Req() req: Request,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    const ip = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || null;
+    const device = (body?.device as string) || (req.headers["user-agent"] as string) || null;
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.acceptMyContract(actor, ip, device));
+  }
+
+  // Approvals queue — operators who accepted, awaiting approval. Owner + operator:approve.
+  @ApiTags("Operator contracts")
+  @ApiBearerAuth()
+  @Get("ops/v1/contract-approvals")
+  async contractApprovals(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireOperatorApprover(actor);
+    return { data: await this.ops.listContractApprovals() };
+  }
+
+  // Contract status per person — for HR's inline status column on the Users list.
+  @ApiTags("Operator contracts")
+  @ApiBearerAuth()
+  @Get("ops/v1/contract-statuses")
+  async contractStatuses(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return { data: await this.ops.listContractStatuses() };
+  }
+
   @ApiTags("Operators")
   @ApiBearerAuth()
   @Get("ops/v1/operators/:operatorId")
@@ -159,6 +205,75 @@ export class OpsController {
     const actor = await this.auth(req);
     this.identity.requireSystemAdmin(actor);
     return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.updateOperator(operatorId, body));
+  }
+
+  @ApiTags("Operator contracts")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Approve an operator's accepted contract (requires operator:approve; approver ≠ creator; guarantor required)" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/operator-contracts/:personId/approve")
+  async approveContract(
+    @Req() req: Request,
+    @Param("personId") personId: string,
+    @Headers("idempotency-key") rawKey: string | undefined
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireOperatorApprover(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.approveContract(personId, actor.person_id));
+  }
+
+  @ApiTags("Operator contracts")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Reject an operator during onboarding (terminal; requires operator:approve)" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/operator-contracts/:personId/reject")
+  async rejectContract(
+    @Req() req: Request,
+    @Param("personId") personId: string,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireOperatorApprover(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () =>
+      this.ops.rejectContract(personId, actor.person_id, (body?.reason as string) ?? null));
+  }
+
+  @ApiTags("Contract templates")
+  @ApiBearerAuth()
+  @Get("ops/v1/contract-templates")
+  async listContractTemplates(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return { data: await this.ops.listContractTemplates() };
+  }
+
+  @ApiTags("Contract templates")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Create (and by default activate) a contract template version for a class" })
+  @Post("ops/v1/contract-templates")
+  async createContractTemplate(
+    @Req() req: Request,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.CREATED, () => this.ops.createContractTemplate(body, actor.person_id));
+  }
+
+  @ApiTags("Contract templates")
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/contract-templates/:templateId/activate")
+  async activateContractTemplate(
+    @Req() req: Request,
+    @Param("templateId") templateId: string,
+    @Headers("idempotency-key") rawKey: string | undefined
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.activateContractTemplate(templateId, actor.person_id));
   }
 
   @ApiTags("Operators")

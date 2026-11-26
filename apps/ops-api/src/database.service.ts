@@ -1204,6 +1204,95 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       -- Accommodated riders carry a higher steady-state daily target than standard
       -- riders (housing is the trade-off). A null here means "same as standard".
       ALTER TABLE ops_revenue_pace_profiles ADD COLUMN IF NOT EXISTS daily_target_accommodated_ngn NUMERIC(12, 2);
+
+      -- Operator contract gating & activation (spec: docs/operator-contract-activation-spec.md).
+      -- operator_status stays the live/not-live authority; contract_stage is the
+      -- sub-state WHILE pending_activation and drives the HR pipeline board + the PWA
+      -- screen. Values: awaiting_documents | awaiting_acceptance | awaiting_approval
+      -- | accepted | grandfathered. NULL = legacy operator, ungated.
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS contract_stage TEXT;
+      -- Who created the operator record — for the approver≠creator separation-of-duties guard.
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS created_by TEXT;
+      -- Captured at operator creation (person creation is untouched). Address for all;
+      -- licence for drivers. Name/NIN/phone still come from the foundation person.
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS residential_address TEXT;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS drivers_licence_no TEXT;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS guarantor_name TEXT;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS contract_accepted_at TIMESTAMPTZ;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS approved_by TEXT;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS rejected_by TEXT;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+
+      -- Grandfather the live workforce: anyone currently active is treated as already
+      -- contracted (no retroactive acceptance). Legacy non-active rows stay NULL
+      -- (ungated), so this migration never locks out an existing operator.
+      UPDATE ops_operators SET contract_stage = 'grandfathered'
+        WHERE operator_status = 'active' AND contract_stage IS NULL;
+
+      -- Versioned contract masters (rider/driver), system-admin managed. The master
+      -- file lives in Seafile under "operator contracts/templates"; body holds the
+      -- text with {{merge}} placeholders. At most one active version per class.
+      CREATE TABLE IF NOT EXISTS ops_contract_templates (
+        template_id TEXT PRIMARY KEY,
+        operator_class TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        title TEXT,
+        body TEXT,
+        document_link_id TEXT,
+        status TEXT NOT NULL DEFAULT 'draft',
+        effective_from TIMESTAMPTZ,
+        created_by TEXT,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_template_active
+        ON ops_contract_templates (operator_class) WHERE status = 'active';
+
+      -- Immutable proof of what each operator accepted: version + hash + frozen
+      -- rendered copy (Seafile) + timestamp/device. One row per acceptance.
+      CREATE TABLE IF NOT EXISTS ops_contract_acceptances (
+        acceptance_id TEXT PRIMARY KEY,
+        operator_id TEXT NOT NULL REFERENCES ops_operators(operator_id),
+        person_id TEXT NOT NULL,
+        template_id TEXT,
+        template_version INTEGER,
+        template_hash TEXT,
+        rendered_body TEXT,
+        rendered_document_link_id TEXT,
+        accepted_at TIMESTAMPTZ NOT NULL,
+        accepted_ip TEXT,
+        accepted_device TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_contract_acceptances_operator
+        ON ops_contract_acceptances (operator_id);
+
+      -- Operator contract, anchored on the PERSON (not the operational ops_operators
+      -- record). A row exists once the operator has accepted; status then moves
+      -- awaiting_approval → accepted (approval also creates the operational operator
+      -- record) or rejected (terminal). Grandfathered/non-operator people have no row.
+      CREATE TABLE IF NOT EXISTS ops_operator_contracts (
+        contract_id TEXT PRIMARY KEY,
+        person_id TEXT NOT NULL UNIQUE,
+        operator_class TEXT,
+        status TEXT NOT NULL DEFAULT 'awaiting_approval',
+        template_id TEXT,
+        template_version INTEGER,
+        template_hash TEXT,
+        rendered_body TEXT,
+        accepted_at TIMESTAMPTZ,
+        accepted_ip TEXT,
+        accepted_device TEXT,
+        created_by TEXT,
+        approved_by TEXT,
+        approved_at TIMESTAMPTZ,
+        rejected_by TEXT,
+        rejected_at TIMESTAMPTZ,
+        rejection_reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
     `);
 
     await this.seed();

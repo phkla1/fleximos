@@ -14,7 +14,8 @@ const ids = [
   "dispatchDockBadge", "podDialog", "podContext", "podSignature", "podSignatureClear",
   "failDialog", "failContext", "failReason", "failNote", "checkinCard",
   "pointsBalanceChip", "pointsBalance", "pointsRemaining", "pointsToday",
-  "pointsBikeNote", "pointsMilestones", "pointsWeek", "pointsDispute"
+  "pointsBikeNote", "pointsMilestones", "pointsWeek", "pointsDispute",
+  "gateView", "gateName", "gateBody", "gateLogout"
 ];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 let token = localStorage.getItem(storageKey);
@@ -129,8 +130,67 @@ function showLogin(message = "") {
   localStorage.removeItem(storageKey);
   localStorage.removeItem(refreshKey);
   el.appView.hidden = true;
+  if (el.gateView) el.gateView.hidden = true;
   el.loginView.hidden = false;
   el.loginNotice.textContent = message;
+}
+
+/* ---------- contract gate (locked until active) ---------- */
+
+function showGate(contract, profile) {
+  const gate = contract.gate || { state: "awaiting_approval", message: "Your account is awaiting activation." };
+  el.loginView.hidden = true;
+  el.appView.hidden = true;
+  el.gateView.hidden = false;
+  if (el.connectionStatus) el.connectionStatus.textContent = "Account pending";
+  el.gateName.textContent = profile?.person?.display_name || profile?.person?.legal_name || "there";
+  if (gate.state === "awaiting_acceptance" && contract.contract) {
+    renderContractAccept(contract.contract);
+    return;
+  }
+  const isError = gate.state === "blocked";
+  el.gateBody.innerHTML = gateMessage(gate.message || "Your account is awaiting activation.", isError);
+}
+
+function gateMessage(text, error = false) {
+  return `<div class="gate-msg${error ? " error" : ""}" style="margin:16px 0;padding:14px 16px;border-radius:12px;background:${error ? "#fbeaea" : "#eef5f1"};color:${error ? "#8a2b2b" : "#1b4a3c"};line-height:1.5">${escapeHtml(text)}</div>`;
+}
+
+function renderContractAccept(contract) {
+  el.gateBody.innerHTML = `
+    <p class="subtle" style="margin-top:4px">Please read your agreement and accept it to continue. Your account stays locked until you do and an approver activates it.</p>
+    <h2 style="font-size:1.05rem;margin:14px 0 6px">${escapeHtml(contract.title || "Your agreement")}</h2>
+    <div id="gateContract" style="white-space:pre-wrap;max-height:42vh;overflow:auto;border:1px solid #d7e3dd;border-radius:12px;padding:12px 14px;background:#fff;font-size:0.92rem;line-height:1.55">${escapeHtml(contract.rendered_body || "")}</div>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:14px 0;font-size:0.95rem">
+      <input type="checkbox" id="gateAgree" style="margin-top:3px" />
+      <span>I have read and I agree to this agreement.</span>
+    </label>
+    <button id="gateAccept" disabled style="width:100%;padding:12px;border:none;border-radius:12px;background:#157a5c;color:#fff;font-size:1rem;opacity:0.5;cursor:not-allowed">Accept agreement</button>
+    <p id="gateAcceptNote" class="notice" role="status" style="margin-top:10px"></p>`;
+  const agree = document.getElementById("gateAgree");
+  const btn = document.getElementById("gateAccept");
+  const note = document.getElementById("gateAcceptNote");
+  agree.addEventListener("change", () => {
+    btn.disabled = !agree.checked;
+    btn.style.opacity = agree.checked ? "1" : "0.5";
+    btn.style.cursor = agree.checked ? "pointer" : "not-allowed";
+  });
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    note.textContent = "Submitting…";
+    try {
+      await api(opsBase, "/ops/v1/my-contract/accept", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey("contract-accept") },
+        body: JSON.stringify({ device: navigator.userAgent })
+      });
+      el.gateBody.innerHTML = gateMessage("Thank you — your agreement is accepted. Your account is now awaiting final approval. You'll be able to sign in fully once it's approved.");
+    } catch (error) {
+      note.textContent = error.message || "Could not submit. Please try again.";
+      note.classList.add("error");
+      btn.disabled = false;
+    }
+  });
 }
 
 /* ---------- tabs ---------- */
@@ -350,11 +410,17 @@ async function load() {
   if (!token) return showLogin();
   el.connectionStatus.textContent = "Loading";
   const profile = await api(foundationBase, "/identity/v1/me");
-  // Resolve THIS person's own operator record (works even if they're also a
-  // supervisor, whose data scope would otherwise return the people they oversee).
+  // Contract gate (anchored on person+user): a new operator is held on a locked screen
+  // — accept-your-agreement, then awaiting-approval — and never reaches the working app
+  // until an approver activates them. This runs before any operator record exists.
+  const contract = await api(opsBase, "/ops/v1/my-contract");
+  if (contract.gate && contract.gate.state !== "active") {
+    return showGate(contract, profile);
+  }
+  // Resolve THIS person's own operator record (created at approval; works even if they
+  // are also a supervisor, whose data scope would otherwise return their people).
   const operator = (await api(opsBase, "/ops/v1/operators/me")).data;
   if (!operator) throw new Error("No active Ops assignment is linked to this account.");
-
   currentOperator = operator;
   void refreshCheckin();
   startCheckinPolling();
@@ -827,6 +893,7 @@ el.logoutButton.addEventListener("click", async () => {
   } catch { /* offline — local clear still signs out this device */ }
   showLogin("Signed out.");
 });
+el.gateLogout?.addEventListener("click", () => showLogin("Signed out."));
 el.dateFrom.addEventListener("change", () => load().catch((error) => appMessage(error.message, true)));
 el.dateTo.addEventListener("change", () => load().catch((error) => appMessage(error.message, true)));
 

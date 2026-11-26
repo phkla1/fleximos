@@ -26,6 +26,8 @@
           <a href="#sites"><span class="nav-ic">📍</span>Sites</a>
           <p class="nav-group">Compensation</p>
           <a href="#flexi-points"><span class="nav-ic">★</span>Flexi Points</a>
+          <p class="nav-group">Onboarding</p>
+          <a href="#contract-templates"><span class="nav-ic">📄</span>Contract templates</a>
           <p class="nav-group">Benefits</p>
           <a href="#hmo-facilities"><span class="nav-ic">🏥</span>HMO facilities</a>
           <p class="nav-group">System</p>
@@ -75,9 +77,12 @@
                 <label>Phone <input name="phone" placeholder="+234…" /></label>
                 <label>Email <input name="email" type="email" /></label>
                 <label>NIN <input name="nin" placeholder="11-digit" pattern="\d{11}" maxlength="11" inputmode="numeric" /></label>
+                <label>Residential address <input name="residential_address" required placeholder="Street, area, city" /></label>
+                <label>Driver's licence no. <span class="hint">(drivers only)</span><input name="drivers_licence_no" placeholder="e.g. AAB64748AA56" /></label>
                 <button type="submit">Create person</button>
               </form>
             </details>
+          <input type="file" id="guarantorFileInput" accept="application/pdf,image/jpeg,image/png,image/webp" hidden />
           <div class="toolbar">
             <input class="search" data-search="people" type="search" placeholder="Search name, phone, email…" />
             <select data-status-filter="people">
@@ -90,7 +95,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>NIN</th><th>Status</th><th class="actions-col">Actions</th></tr></thead>
+              <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>NIN</th><th>Address / licence</th><th>Status</th><th class="actions-col">Actions</th></tr></thead>
               <tbody id="peopleRows"></tbody>
             </table>
           </div>
@@ -113,6 +118,10 @@
                   <label><input type="checkbox" name="roles" value="supervisor" /> Supervisor</label>
                   <label><input type="checkbox" name="roles" value="operator" /> Operator</label>
                 </fieldset>
+                <label id="operatorClassField" hidden>Operator class (rider / driver)
+                  <select name="operator_class"><option value="rider">Rider</option><option value="driver">Driver</option></select>
+                </label>
+                <p id="operatorClassHint" class="hint" hidden>Operators must have a complete person record (address + NIN; licence for drivers) — you'll be sent back to fix it if anything is missing.</p>
                 <button type="submit">Create user</button>
               </form>
             </details>
@@ -129,7 +138,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Person</th><th>Roles</th><th>Status</th><th class="actions-col">Actions</th></tr></thead>
+              <thead><tr><th>Person</th><th>Roles</th><th>Status</th><th>Contract</th><th class="actions-col">Actions</th></tr></thead>
               <tbody id="userRows"></tbody>
             </table>
           </div>
@@ -144,12 +153,16 @@
               <summary>+ New grant</summary>
               <form id="roleAssignmentForm" class="create-form">
                 <label>Person <select name="person_id" required></select></label>
-                <label>Business role
+                <label>Grant
                   <select name="role" required>
-                    <option value="manager">Manager</option>
-                    <option value="finance">Finance</option>
-                    <option value="supervisor">Supervisor</option>
-                    <option value="operator">Operator</option>
+                    <optgroup label="Console scope — which amoebas they oversee">
+                      <option value="manager">Manager</option>
+                      <option value="finance">Finance</option>
+                      <option value="supervisor">Supervisor</option>
+                    </optgroup>
+                    <optgroup label="Permission">
+                      <option value="operator:approve">Operator approver</option>
+                    </optgroup>
                   </select>
                 </label>
                 <label>Scope type
@@ -166,7 +179,7 @@
                 <button type="submit">Assign access</button>
               </form>
             </details>
-          <p class="hint">These grants control <strong>console visibility</strong> — which amoebas, sites or teams a Manager, Finance user or Supervisor can see. Day-to-day rider/driver assignment lives in the <a href="../ops-admin-console/#operators">Administrator (Ops) console under Roster</a>.</p>
+          <p class="hint"><strong>Console scope</strong> grants (Manager, Finance, Supervisor) set which amoebas, sites or teams that person can see — they must already hold the matching role in <a href="#users">Users &amp; roles</a>. <strong>Operator approver</strong> is a permission that lets a manager approve operator activations (owner-granted, company-wide). Day-to-day rider/driver assignment lives in the <a href="../ops-admin-console/#operators">Administrator (Ops) console under Roster</a>.</p>
           <div class="toolbar">
             <input class="search" data-search="access" type="search" placeholder="Search person, role, scope…" />
             <select data-status-filter="access">
@@ -337,6 +350,31 @@
             <table>
               <thead><tr><th>Name</th><th>Scopes</th><th>Status</th><th class="actions-col">Token</th></tr></thead>
               <tbody id="serviceAccountRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="contract-templates" class="panel view">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Onboarding</p><h2>Contract templates</h2></div>
+            <span id="templatesConn" class="subtle"></span>
+          </div>
+          <p class="panel-intro">The master agreement each operator accepts, one active version per class. Publishing a new version makes it the one new operators accept; already-accepted operators keep the version they signed. Merge fields: <code>{{legal_name}}</code>, <code>{{residential_address}}</code>, <code>{{nin}}</code>, <code>{{drivers_licence_no}}</code>, <code>{{phone}}</code>, <code>{{effective_date}}</code>. Files are stored under <strong>operator contracts/</strong> in the HR library.</p>
+          <details class="create">
+            <summary>+ Publish a template version</summary>
+            <form id="templateForm" class="create-form">
+              <label>Class
+                <select name="operator_class" required><option value="rider">Rider</option><option value="driver">Driver</option></select>
+              </label>
+              <label>Title <input name="title" placeholder="Independent Driver Agreement" /></label>
+              <label>Agreement text<textarea name="body" rows="10" required placeholder="This agreement is made on {{effective_date}} between Fleximotion Limited and {{legal_name}} of {{residential_address}}…"></textarea></label>
+              <button type="submit">Publish &amp; activate</button>
+            </form>
+          </details>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Class</th><th>Version</th><th>Title</th><th>Status</th><th>Effective</th><th class="actions-col">Action</th></tr></thead>
+              <tbody id="templateRows"></tbody>
             </table>
           </div>
         </section>

@@ -25,7 +25,9 @@ const els = Object.fromEntries([
   "flexiPointsConfigForm", "flexiPointsConfigSummary", "flexiPointsConn",
   "hospitalConn", "hospitalImportFile", "hospitalImportResult", "hospitalImportReport",
   "hospitalSearch", "hospitalTypeFilter", "hospitalInactiveToggle", "hospitalCount", "hospitalRows",
-  "hospitalGeocodeBtn"
+  "hospitalGeocodeBtn",
+  "templatesConn", "templateForm", "templateRows",
+  "guarantorFileInput", "operatorClassField", "operatorClassHint"
 ].map((id) => [id, document.querySelector(`#${id}`)]));
 
 const params = new URLSearchParams(window.location.search);
@@ -134,8 +136,38 @@ function supervisorOptions(selectedId = "") {
 }
 
 /* ---------- create-form option population ---------- */
+// Who can hold operator:approve — someone with the Manager SYSTEM role (that's what
+// opens the Manager console where approvals happen), excluding owner/admin who already
+// approve inherently. Server enforces the same rule.
+function approverEligiblePersonIds() {
+  return new Set(
+    state.users
+      .filter((u) => {
+        const roles = u.roles || [];
+        return roles.includes("manager") && !roles.includes("owner") && !roles.includes("admin");
+      })
+      .map((u) => u.person_id)
+  );
+}
+
+// The Access person picker is filtered to eligible managers when the approver permission
+// is chosen, and the scope is locked to company-wide (it's a capability, not a scope).
+function renderAssignmentPersonOptions() {
+  const form = els.roleAssignmentForm;
+  const isApprove = form.elements.role.value === "operator:approve";
+  const people = isApprove
+    ? state.people.filter((p) => approverEligiblePersonIds().has(p.person_id))
+    : state.people;
+  form.elements.person_id.innerHTML = people.length
+    ? optionList(people, (p) => p.person_id, (p) => p.display_name)
+    : '<option value="">No eligible managers — grant the Manager role in Users &amp; roles first</option>';
+  const scopeType = form.elements.scope_type;
+  if (isApprove) { scopeType.value = "company"; scopeType.disabled = true; }
+  else { scopeType.disabled = false; }
+  renderAssignmentScopeOptions();
+}
+
 function renderOptions() {
-  const people = optionList(state.people, (p) => p.person_id, (p) => p.display_name);
   els.amoebaForm.elements.supervisor_person_id.innerHTML = supervisorOptions("");
   // A person can have only one active login, so disable (and flag) anyone who
   // already has one in the new-user picker — it's clearer than the 409 on submit.
@@ -144,7 +176,7 @@ function renderOptions() {
     const taken = loggedInPersonIds.has(p.person_id);
     return `<option value="${escapeHtml(p.person_id)}"${taken ? " disabled" : ""}>${escapeHtml(p.display_name)}${taken ? " — already has a login" : ""}</option>`;
   }).join("");
-  els.roleAssignmentForm.elements.person_id.innerHTML = people;
+  renderAssignmentPersonOptions();
   els.siteForm.elements.amoeba_id.innerHTML = optionList(state.amoebas.filter((a) => !assignedAmoebaIdSet().has(a.amoeba_id) && a.status !== "archived"), (a) => a.amoeba_id, (a) => a.name);
   renderAssignmentScopeOptions();
 }
@@ -185,8 +217,10 @@ function actionsCell(section, id, status, { archive = false } = {}) {
   const danger = dead ? "" : "danger-text";
   const resetPin = section === "users" && !dead
     ? `<button type="button" class="linklike" data-reset-pin data-id="${escapeHtml(id)}">Reset PIN</button>` : "";
+  const guarantor = section === "people"
+    ? `<button type="button" class="ghost" data-guarantor="${escapeHtml(id)}">Guarantor PDF</button>` : "";
   return `<td class="actions"><button type="button" class="ghost" data-edit="${section}" data-id="${escapeHtml(id)}">Edit</button>
-    ${resetPin}
+    ${resetPin}${guarantor}
     <button type="button" class="linklike ${danger}" data-lifecycle="${section}" data-id="${escapeHtml(id)}" data-next="${dead ? "active" : (archive ? "archived" : "inactive")}">${verb}</button>
     ${idChip(id)}</td>`;
 }
@@ -203,6 +237,8 @@ function renderPeople() {
         <td><input data-field="phone" value="${escapeHtml(p.phone || "")}" /></td>
         <td><input data-field="email" type="email" value="${escapeHtml(p.email || "")}" /></td>
         <td><input data-field="nin" maxlength="11" inputmode="numeric" value="${escapeHtml(p.nin || "")}" placeholder="Not set" /></td>
+        <td><label style="display:block;font-size:11px;color:#6b7280">Address (required)<input data-field="residential_address" value="${escapeHtml(p.residential_address || "")}" placeholder="Street, area, city" style="display:block;width:100%" /></label>
+          <label style="display:block;font-size:11px;color:#6b7280;margin-top:6px">Licence (drivers)<input data-field="drivers_licence_no" value="${escapeHtml(p.drivers_licence_no || "")}" placeholder="Optional" style="display:block;width:100%" /></label></td>
         <td><select data-field="status">${statusOptions("person", p.global_status)}</select></td>
         ${actionsCell("people", id, p.global_status)}</tr>`;
     }
@@ -211,9 +247,10 @@ function renderPeople() {
       <td>${escapeHtml(p.phone || "—")}</td>
       <td>${escapeHtml(p.email || "—")}</td>
       <td>${escapeHtml(p.nin || "—")}</td>
+      <td>${p.residential_address ? escapeHtml(p.residential_address) : '<small style="color:#b4432b">No address</small>'}${p.drivers_licence_no ? `<small>Licence: ${escapeHtml(p.drivers_licence_no)}</small>` : ""}</td>
       <td>${statusPill(p.global_status)}</td>
       ${actionsCell("people", id, p.global_status)}</tr>`;
-  }).join("") : `<tr><td colspan="6" class="empty">No people match this view.</td></tr>`;
+  }).join("") : `<tr><td colspan="7" class="empty">No people match this view.</td></tr>`;
 }
 
 function renderUsers() {
@@ -231,14 +268,30 @@ function renderUsers() {
           ${roles.map((r) => `<span class="role-chip">${escapeHtml(r)}<button type="button" data-remove-role="${escapeHtml(r)}" aria-label="Remove ${escapeHtml(r)}">×</button></span>`).join("") || '<span class="role-chip empty-chip">no roles</span>'}
           </div>${remaining.length ? `<div class="role-add-row"><select data-role-pick>${remaining.map((r) => `<option value="${r}">${r}</option>`).join("")}</select><button type="button" class="ghost" data-add-role>Add</button></div>` : ""}</td>
         <td><select data-field="status">${statusOptions("user", u.status)}</select></td>
+        <td>${contractStatusLabel(u)}</td>
         ${actionsCell("users", id, u.status)}</tr>`;
     }
     return `<tr data-row="users:${escapeHtml(id)}">
       <td><strong>${escapeHtml(personName(u.person_id))}</strong></td>
       <td>${(u.roles || []).map((r) => `<span class="role-chip static">${escapeHtml(r)}</span>`).join(" ") || "<small>no roles</small>"}</td>
       <td>${statusPill(u.status)}</td>
+      <td>${contractStatusLabel(u)}</td>
       ${actionsCell("users", id, u.status)}</tr>`;
-  }).join("") : `<tr><td colspan="4" class="empty">No users match this view.</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="empty">No users match this view.</td></tr>`;
+}
+
+// Contract status shown inline on the Users list for operator-users (person+user anchored).
+function contractStatusLabel(u) {
+  const isOperator = (u.roles || []).includes("operator");
+  if (!isOperator && !u.operator_class) return "—";
+  const row = (state.contractStatuses || []).find((c) => c.person_id === u.person_id);
+  if (!row) return u.operator_class ? '<span class="role-chip pending">Awaiting acceptance</span>' : "—";
+  const map = {
+    awaiting_approval: '<span class="role-chip pending">Awaiting approval</span>',
+    accepted: '<span class="role-chip ok">Active</span>',
+    rejected: '<span class="role-chip danger-text">Rejected</span>'
+  };
+  return map[row.status] || escapeHtml(row.status);
 }
 
 function renderAccess() {
@@ -379,18 +432,43 @@ function render() {
   renderAmoebas();
   renderSites();
   renderServiceAccounts();
+  renderTemplates();
+}
+
+// Note: "Operator approver" (operator:approve) is a static option in the Access
+// role dropdown. Granting it is owner-only, enforced server-side (a non-owner gets
+// a 403 on submit), so no client-side gating is needed.
+
+function renderTemplates() {
+  if (!els.templateRows) return;
+  const rows = state.templates || [];
+  const active = rows.filter((t) => t.status === "active").length;
+  els.templatesConn.textContent = `${active} active`;
+  els.templateRows.innerHTML = rows.length
+    ? rows.map((t) => `<tr>
+        <td>${escapeHtml(t.operator_class)}</td>
+        <td>v${escapeHtml(String(t.version))}</td>
+        <td>${escapeHtml(t.title || "—")}</td>
+        <td><span class="pill ${t.status === "active" ? "ok" : ""}">${escapeHtml(t.status)}</span></td>
+        <td>${t.effective_from ? escapeHtml(String(t.effective_from).slice(0, 10)) : "—"}</td>
+        <td class="actions-col">${t.status === "active" ? "" : `<button class="ghost" data-activate-template="${escapeHtml(t.template_id)}">Make active</button>`}</td>
+      </tr>`).join("")
+    : '<tr><td colspan="6" class="subtle">No templates yet. Publish one above.</td></tr>';
 }
 
 async function refresh() {
   setConnection(null, "Connecting…");
   setNotice("Loading…");
   try {
-    const [people, users, roleAssignments, amoebas, sites, serviceAccounts] = await Promise.all([
+    const [people, users, roleAssignments, amoebas, sites, serviceAccounts, contractStatuses, templates] = await Promise.all([
       api("/identity/v1/people"), api("/identity/v1/users"), api("/identity/v1/role-assignments"),
-      api("/amoeba/v1/amoebas"), api("/amoeba/v1/sites"), api("/identity/v1/service-accounts")
+      api("/amoeba/v1/amoebas"), api("/amoeba/v1/sites"), api("/identity/v1/service-accounts"),
+      opsApi("/ops/v1/contract-statuses").catch(() => ({ data: [] })),
+      opsApi("/ops/v1/contract-templates").catch(() => ({ data: [] }))
     ]);
     state.people = people.data; state.users = users.data; state.roleAssignments = roleAssignments.data;
     state.amoebas = amoebas.data; state.sites = sites.data; state.serviceAccounts = serviceAccounts.data;
+    state.contractStatuses = contractStatuses.data || []; state.templates = templates.data || [];
     render();
     setConnection(true, "Connected");
     setNotice("Connected to Identity / Organisation API.");
@@ -728,9 +806,16 @@ bindCreate(els.personForm, "/identity/v1/people", "person", (b) => b, "Person");
 bindCreate(els.userForm, "/identity/v1/users", "user", (b, form) => {
   b.roles = [...form.querySelectorAll('input[name="roles"]:checked')].map((box) => box.value);
   if (!b.roles.length) throw new Error("Select at least one system role.");
+  // operator_class only matters for operators; it drives the contract template.
+  if (b.roles.includes("operator")) {
+    if (!b.operator_class) throw new Error("Pick rider or driver for an operator.");
+  } else {
+    delete b.operator_class;
+  }
   return b;
 }, "User");
 bindCreate(els.roleAssignmentForm, "/identity/v1/role-assignments", "role-assignment", (b) => {
+  if (b.role === "operator:approve") b.scope_type = "company"; // capability — always company-wide (scope select is disabled, so not submitted)
   if (b.scope_type === "company") b.scope_id = null;
   if (b.valid_from) b.valid_from = new Date(b.valid_from).toISOString(); else delete b.valid_from;
   if (b.valid_to) b.valid_to = new Date(b.valid_to).toISOString(); else delete b.valid_to;
@@ -747,6 +832,77 @@ bindCreate(els.serviceAccountForm, "/identity/v1/service-accounts", "service-acc
   b.scopes = b.scopes.split(",").map((s) => s.trim()).filter(Boolean); return b;
 }, "Service account");
 els.roleAssignmentForm.elements.scope_type.addEventListener("change", renderAssignmentScopeOptions);
+els.roleAssignmentForm.elements.role.addEventListener("change", renderAssignmentPersonOptions);
+
+/* ---------- contract templates (ops-api) ---------- */
+els.templateForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(new FormData(els.templateForm).entries());
+  try {
+    await opsApi("/ops/v1/contract-templates", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey("ctpl") },
+      body: JSON.stringify(body)
+    });
+    els.templateForm.reset();
+    setNotice("Template published and activated.");
+    await refresh();
+  } catch (error) { setNotice(error.message || "Could not publish template.", true); }
+});
+els.templateRows?.addEventListener("click", async (event) => {
+  const btn = event.target.closest("[data-activate-template]");
+  if (!btn) return;
+  try {
+    await opsApi(`/ops/v1/contract-templates/${btn.dataset.activateTemplate}/activate`, {
+      method: "POST", headers: { "Idempotency-Key": idempotencyKey("ctpl-act") }
+    });
+    setNotice("Template activated.");
+    await refresh();
+  } catch (error) { setNotice(error.message || "Could not activate template.", true); }
+});
+
+/* ---------- guarantor PDF on the person (ops-api doc store) ---------- */
+let pendingGuarantorPerson = null;
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-guarantor]");
+  if (!btn) return;
+  pendingGuarantorPerson = btn.dataset.guarantor;
+  els.guarantorFileInput.value = "";
+  els.guarantorFileInput.click();
+});
+els.guarantorFileInput?.addEventListener("change", async () => {
+  const file = els.guarantorFileInput.files[0];
+  if (!file || !pendingGuarantorPerson) return;
+  if (file.size > 10 * 1024 * 1024) { setNotice("That file is larger than 10MB.", true); return; }
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Could not read the file."));
+      reader.readAsDataURL(file);
+    });
+    await opsApi("/ops/v1/documents", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey("guarantor-doc") },
+      body: JSON.stringify({
+        owner_type: "person", owner_id: pendingGuarantorPerson, doc_type: "guarantor_form",
+        label: "Signed guarantor agreement", content_type: file.type || "application/pdf",
+        content_base64: String(dataUrl).split(",")[1]
+      })
+    });
+    setNotice("Guarantor document uploaded.");
+    pendingGuarantorPerson = null;
+  } catch (error) { setNotice(error.message || "Could not upload the guarantor document.", true); }
+});
+
+/* ---------- user form: operator class selector ---------- */
+const operatorCheckbox = () => els.userForm?.querySelector('input[name="roles"][value="operator"]');
+function syncOperatorClassField() {
+  const on = !!operatorCheckbox()?.checked;
+  if (els.operatorClassField) els.operatorClassField.hidden = !on;
+  if (els.operatorClassHint) els.operatorClassHint.hidden = !on;
+}
+operatorCheckbox()?.addEventListener("change", syncOperatorClassField);
 
 /* ---------- toolbars ---------- */
 document.querySelectorAll("[data-search]").forEach((input) => {

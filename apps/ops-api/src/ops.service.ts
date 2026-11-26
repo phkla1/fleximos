@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { OpsDataScope } from "./auth.service.js";
 import { AccommodationService } from "./accommodation.service.js";
 import { DatabaseService } from "./database.service.js";
@@ -477,12 +477,12 @@ export class OpsService {
       supervisor_person_id: await this.supervisorForAmoeba(body.amoeba_id),
       vehicle_id: body.vehicle_id || null,
       daily_revenue_target_ngn: body.daily_revenue_target_ngn ?? null,
-      activated_at: null,
+      activated_at: body.operator_status === "active" ? timestamp : null,
       deactivated_at: null,
       created_at: timestamp,
       updated_at: timestamp
     };
-    if (operator.vehicle_id) await this.assertVehicleAssignable(operator.vehicle_id, null);
+    if (operator.vehicle_id) await this.assertVehicleAssignable(operator.vehicle_id as string | null, null);
     await this.db.exec(
       `INSERT INTO ops_operators
         (operator_id, person_id, operator_type, operator_class, operator_status, amoeba_id, site_id,
@@ -578,6 +578,276 @@ export class OpsService {
     // Auto-place into the week's cohort once active-with-vehicle (idempotent).
     await this.onboarding.ensureCohortForOperator(operatorId, this.lagosDate());
     return this.getOperator(operatorId);
+  }
+
+  // ---- Operator contract gating & activation (spec: docs/operator-contract-activation-spec.md) ----
+
+  private async allPeople(): Promise<any[]> {
+    try {
+      const res = await fetch(`${this.foundationBase}/identity/v1/people`, {
+        headers: { Authorization: `Bearer ${this.serviceToken}` }
+      });
+      if (!res.ok) return [];
+      const body: any = await res.json();
+      return body.data || [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async fetchPerson(personId: string): Promise<any | null> {
+    return (await this.allPeople()).find((p: any) => p.person_id === personId) || null;
+  }
+
+  // What the operator PWA should show post-login. operator_status stays the live/
+  // not-live authority; the guarantor PDF is the first hard precondition (GATE 1).
+  private async activeTemplateFor(operatorClass: string): Promise<any | null> {
+    return this.db.one(
+      `SELECT * FROM ops_contract_templates WHERE operator_class = $1 AND status = 'active' ORDER BY version DESC LIMIT 1`,
+      [operatorClass]
+    );
+  }
+
+  // Fill {{merge}} placeholders from the foundation person (all merge fields, incl.
+  // address + licence, live on the person). Unknown placeholders are left intact so a
+  // template typo is visible, not silently blanked.
+  private renderContractBody(body: string, person: any, operatorClass: string): string {
+    const map: Record<string, string> = {
+      legal_name: person?.legal_name || person?.display_name || "",
+      residential_address: person?.residential_address || "",
+      nin: person?.nin || "",
+      drivers_licence_no: person?.drivers_licence_no || "",
+      phone: person?.phone || "",
+      effective_date: this.lagosDate(),
+      operator_class: operatorClass || ""
+    };
+    return String(body || "").replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, k) => (k in map ? map[k] : `{{${k}}}`));
+  }
+
+  private async allUsers(): Promise<any[]> {
+    try {
+      const res = await fetch(`${this.foundationBase}/identity/v1/users`, { headers: { Authorization: `Bearer ${this.serviceToken}` } });
+      if (!res.ok) return [];
+      const body: any = await res.json();
+      return body.data || [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async fetchUser(personId: string): Promise<any | null> {
+    return (await this.allUsers()).find((u: any) => u.person_id === personId && u.status === "active") || null;
+  }
+
+  // Guarantor PDF now attaches to the PERSON (uploadable by HR any time); it blocks approval.
+  private async guarantorPresent(personId: string): Promise<boolean> {
+    const row = await this.db.one(
+      `SELECT 1 AS ok FROM ops_document_links WHERE owner_type = 'person' AND owner_id = $1 AND doc_type = 'guarantor_form' AND active LIMIT 1`,
+      [personId]
+    );
+    return !!row;
+  }
+
+  private async contractRow(personId: string): Promise<any | null> {
+    return this.db.one(`SELECT * FROM ops_operator_contracts WHERE person_id = $1`, [personId]);
+  }
+
+  // The PWA contract screen, keyed on the signed-in operator (person+user) — NOT on an
+  // ops_operators record (which doesn't exist until approval). A user is "in the flow"
+  // when they hold the operator role AND have an operator_class set (new operators);
+  // existing operators have no class and are ungated.
+  async myContract(actor: any) {
+    const isOperator = (actor.roles || []).includes("operator")
+      || (actor.role_assignments || []).some((a: any) => a.role === "operator");
+    const operatorClass = actor.operator_class || null;
+    if (!isOperator || !operatorClass) return { gate: { state: "active", message: null }, contract: null };
+    const row = await this.contractRow(actor.person_id);
+    if (row?.status === "accepted") return { gate: { state: "active", message: null }, contract: null };
+    if (row?.status === "rejected") return { gate: { state: "blocked", message: "Your onboarding was not approved. Please contact HR." }, contract: null };
+    if (row?.status === "awaiting_approval") return { gate: { state: "awaiting_approval", message: "Your contract is accepted and awaiting final approval." }, contract: null };
+    const tpl: any = await this.activeTemplateFor(operatorClass);
+    if (!tpl) return { gate: { state: "no_template", message: "Your agreement is not ready yet. Please contact HR." }, contract: null };
+    const person = await this.fetchPerson(actor.person_id);
+    return {
+      gate: { state: "awaiting_acceptance", message: null },
+      contract: { template_id: tpl.template_id, version: tpl.version, title: tpl.title, rendered_body: this.renderContractBody(tpl.body, person, operatorClass) }
+    };
+  }
+
+  // The operator accepts their own agreement (no assisted acceptance). Creates the
+  // immutable contract row (frozen rendered text + hash) and moves to awaiting_approval.
+  async acceptMyContract(actor: any, ip: string | null, device: string | null) {
+    const isOperator = (actor.roles || []).includes("operator");
+    const operatorClass = actor.operator_class || null;
+    if (!isOperator || !operatorClass) throw new BadRequestException("No contract is pending for this account.");
+    const existing = await this.contractRow(actor.person_id);
+    if (existing?.status === "rejected") throw new BadRequestException("Your onboarding was not approved.");
+    if (existing) throw new BadRequestException("Your contract is not awaiting acceptance.");
+    const tpl: any = await this.activeTemplateFor(operatorClass);
+    if (!tpl) throw new BadRequestException("Your agreement is not ready yet. Please contact HR.");
+    const person = await this.fetchPerson(actor.person_id);
+    const rendered = this.renderContractBody(tpl.body, person, operatorClass);
+    const hash = createHash("sha256").update(rendered).digest("hex");
+    const timestamp = this.now();
+    const user = await this.fetchUser(actor.person_id);
+    const row = {
+      contract_id: this.id("ctr"),
+      person_id: actor.person_id,
+      operator_class: operatorClass,
+      status: "awaiting_approval",
+      template_id: tpl.template_id,
+      template_version: tpl.version,
+      template_hash: hash,
+      rendered_body: rendered,
+      accepted_at: timestamp,
+      accepted_ip: ip,
+      accepted_device: device,
+      created_by: user?.created_by || null,
+      approved_by: null,
+      approved_at: null,
+      rejected_by: null,
+      rejected_at: null,
+      rejection_reason: null,
+      created_at: timestamp,
+      updated_at: timestamp
+    };
+    await this.db.exec(
+      `INSERT INTO ops_operator_contracts
+        (contract_id, person_id, operator_class, status, template_id, template_version, template_hash, rendered_body,
+         accepted_at, accepted_ip, accepted_device, created_by, approved_by, approved_at, rejected_by, rejected_at,
+         rejection_reason, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+      Object.values(row)
+    );
+    await this.audit("operator.contract_accepted", "operator_contract", row.contract_id, null,
+      { operator_class: operatorClass, template_id: tpl.template_id, version: tpl.version }, actor.person_id);
+    return { ok: true, status: "awaiting_approval" };
+  }
+
+  // Final approver activates. Requires guarantor on the person + approver ≠ creator.
+  // On approval the operational (unassigned, active) operator record is created so the
+  // operator can use the app; the ops-supervisor assigns amoeba/vehicle afterwards.
+  async approveContract(personId: string, actorPersonId: string) {
+    const row: any = await this.contractRow(personId);
+    if (!row) throw new BadRequestException("This operator has not accepted a contract yet.");
+    if (row.status === "rejected") throw new BadRequestException("This operator was rejected and cannot be approved.");
+    if (row.status === "accepted") throw new BadRequestException("This operator is already approved.");
+    if (row.status !== "awaiting_approval") throw new BadRequestException("This operator is not awaiting approval.");
+    if (!(await this.guarantorPresent(personId))) {
+      throw new BadRequestException("Guarantor documentation is incomplete — upload it on the person record before approving.");
+    }
+    if (row.created_by && row.created_by === actorPersonId) {
+      throw new ForbiddenException("You created this operator, so someone else holding operator:approve must approve it.");
+    }
+    const timestamp = this.now();
+    await this.db.exec(
+      `UPDATE ops_operator_contracts SET status = 'accepted', approved_by = $2, approved_at = $3, updated_at = $3 WHERE person_id = $1`,
+      [personId, actorPersonId, timestamp]
+    );
+    const existingOp = await this.db.one("SELECT operator_id FROM ops_operators WHERE person_id = $1", [personId]);
+    if (!existingOp) {
+      await this.createOperator({ person_id: personId, operator_type: row.operator_class, operator_class: row.operator_class, operator_status: "active" });
+    }
+    await this.audit("operator.contract_approved", "operator_contract", row.contract_id, { status: row.status },
+      { approved_by: actorPersonId }, actorPersonId);
+    return { ok: true, status: "accepted" };
+  }
+
+  // Rejection is terminal.
+  async rejectContract(personId: string, actorPersonId: string, reason: string | null) {
+    const row: any = await this.contractRow(personId);
+    if (!row) throw new BadRequestException("This operator has not accepted a contract yet.");
+    if (row.status === "accepted") throw new BadRequestException("An approved operator cannot be rejected here.");
+    if (row.status === "rejected") throw new BadRequestException("This operator is already rejected.");
+    const timestamp = this.now();
+    await this.db.exec(
+      `UPDATE ops_operator_contracts SET status = 'rejected', rejected_by = $2, rejected_at = $3, rejection_reason = $4, updated_at = $3 WHERE person_id = $1`,
+      [personId, actorPersonId, timestamp, reason ? String(reason).slice(0, 500) : null]
+    );
+    await this.audit("operator.contract_rejected", "operator_contract", row.contract_id, { status: row.status },
+      { rejected_by: actorPersonId, reason }, actorPersonId);
+    return { ok: true, status: "rejected" };
+  }
+
+  // Approvals queue — operators who accepted and await approval. Visible to owner + any
+  // operator:approve holder (no amoeba scoping). Carries the guarantor flag.
+  async listContractApprovals() {
+    const rows = await this.db.many<any>(`SELECT * FROM ops_operator_contracts WHERE status = 'awaiting_approval' ORDER BY accepted_at ASC`);
+    const people = await this.allPeople();
+    const nameOf = (pid: string) => {
+      const p = people.find((x: any) => x.person_id === pid);
+      return p ? (p.display_name || p.legal_name || pid) : pid;
+    };
+    const out: any[] = [];
+    for (const r of rows) {
+      out.push({
+        person_id: r.person_id,
+        name: nameOf(r.person_id),
+        operator_class: r.operator_class,
+        accepted_at: r.accepted_at,
+        guarantor_present: await this.guarantorPresent(r.person_id)
+      });
+    }
+    return out;
+  }
+
+  // Contract status per person — for HR's inline status column on the Users list.
+  async listContractStatuses() {
+    return this.db.many<any>(`SELECT person_id, operator_class, status, accepted_at, approved_at, rejected_at FROM ops_operator_contracts`);
+  }
+
+  async listContractTemplates() {
+    return this.db.many(`SELECT template_id, operator_class, version, title, status, effective_from, created_by, created_at, updated_at
+       FROM ops_contract_templates ORDER BY operator_class ASC, version DESC`);
+  }
+
+  // System-admin uploads/publishes a master. A new create activates by default and
+  // retires the previous active version for that class (one active per class).
+  async createContractTemplate(body: RecordBody, actorPersonId: string) {
+    const operatorClass = String(body.operator_class || "").toLowerCase();
+    if (!["rider", "driver"].includes(operatorClass)) throw new BadRequestException("operator_class must be rider or driver.");
+    const tplBody = String(body.body || "").trim();
+    if (!tplBody) throw new BadRequestException("Template body is required.");
+    const timestamp = this.now();
+    const last: any = await this.db.one(`SELECT max(version) AS v FROM ops_contract_templates WHERE operator_class = $1`, [operatorClass]);
+    const version = (Number(last?.v) || 0) + 1;
+    const activate = body.activate !== false;
+    const tpl = {
+      template_id: this.id("ctpl"),
+      operator_class: operatorClass,
+      version,
+      title: body.title ? String(body.title).slice(0, 160) : null,
+      body: tplBody,
+      document_link_id: null,
+      status: activate ? "active" : "draft",
+      effective_from: activate ? timestamp : null,
+      created_by: actorPersonId,
+      created_at: timestamp,
+      updated_at: timestamp
+    };
+    if (activate) {
+      await this.db.exec(`UPDATE ops_contract_templates SET status = 'retired', updated_at = $2 WHERE operator_class = $1 AND status = 'active'`, [operatorClass, timestamp]);
+    }
+    await this.db.exec(
+      `INSERT INTO ops_contract_templates
+        (template_id, operator_class, version, title, body, document_link_id, status, effective_from, created_by, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      Object.values(tpl)
+    );
+    await this.audit("contract_template.created", "contract_template", tpl.template_id, null,
+      { operator_class: operatorClass, version, status: tpl.status }, actorPersonId);
+    return tpl;
+  }
+
+  async activateContractTemplate(templateId: string, actorPersonId: string) {
+    const tpl: any = await this.db.one(`SELECT * FROM ops_contract_templates WHERE template_id = $1`, [templateId]);
+    if (!tpl) throw new NotFoundException("Template not found.");
+    const timestamp = this.now();
+    await this.db.exec(`UPDATE ops_contract_templates SET status = 'retired', updated_at = $2 WHERE operator_class = $1 AND status = 'active'`, [tpl.operator_class, timestamp]);
+    await this.db.exec(`UPDATE ops_contract_templates SET status = 'active', effective_from = COALESCE(effective_from, $2), updated_at = $2 WHERE template_id = $1`, [templateId, timestamp]);
+    await this.audit("contract_template.activated", "contract_template", templateId, null,
+      { operator_class: tpl.operator_class, version: tpl.version }, actorPersonId);
+    return this.db.one(`SELECT * FROM ops_contract_templates WHERE template_id = $1`, [templateId]);
   }
 
   async assignMonnifyAccount(operatorId: string, body: RecordBody) {

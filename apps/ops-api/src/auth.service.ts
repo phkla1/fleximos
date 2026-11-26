@@ -7,12 +7,13 @@ export type OpsActor = {
   roles: string[];
   scopes: string[];
   role_assignments: RoleAssignment[];
+  operator_class?: string | null;
 };
 
 export type RoleAssignment = {
   role_assignment_id: string;
   person_id: string;
-  role: "manager" | "finance" | "supervisor" | "operator";
+  role: "manager" | "finance" | "supervisor" | "operator" | "operator:approve";
   scope_type: "company" | "amoeba" | "site" | "team";
   scope_id: string | null;
   status: "active" | "inactive";
@@ -86,7 +87,8 @@ export class AuthService {
       person_id: profile.person_id,
       roles: Array.isArray(profile.roles) ? profile.roles : [],
       scopes: [],
-      role_assignments: Array.isArray(profile.role_assignments) ? profile.role_assignments : []
+      role_assignments: Array.isArray(profile.role_assignments) ? profile.role_assignments : [],
+      operator_class: profile.operator_class ?? null
     };
   }
 
@@ -120,6 +122,23 @@ export class AuthService {
   requireFinanceMutation(actor: OpsActor) {
     if (this.isSystemAdmin(actor) || this.hasAssignedRole(actor, "finance")) return;
     throw new ForbiddenException("This action requires an assigned Finance role.");
+  }
+
+  // Final-approver capability for operator activation. Owner/root (system admin) can
+  // approve; a manager must additionally hold operator:approve, granted/revoked by
+  // owner exactly like the other roles. The approve path further restricts a scoped
+  // manager to their own amoebas (via dataScope) and blocks approving a record they
+  // created (approver≠creator), so approval stays separate from the HR creator.
+  requireOperatorApprover(actor: OpsActor) {
+    if (actor.actor_type === "service") return;
+    if (this.isSystemAdmin(actor)) return;
+    if (this.hasAssignedRole(actor, "operator:approve")) return;
+    throw new ForbiddenException("This action requires the operator:approve permission.");
+  }
+
+  requireManager(actor: OpsActor) {
+    if (this.isSystemAdmin(actor) || this.hasAssignedRole(actor, "manager") || actor.roles.includes("manager")) return;
+    throw new ForbiddenException("This action requires a Manager or administrator role.");
   }
 
   requireSupervisor(actor: OpsActor) {

@@ -5,6 +5,7 @@ const state = {
   checkins: [], dateFrom: null, dateTo: null,
   hospitals: null,
   topAwards: [], bonusPayable: 0, deviations: [],
+  approvals: [], canApprove: false,
   operatingDate: null
 };
 const ids = [
@@ -17,7 +18,8 @@ const ids = [
   "hospitalToggle", "hospitalTypeFilter", "hospitalMapStatus",
   "integrationList", "integrationSummary",
   "attendanceRows", "attendanceSummary",
-  "bonusRows", "deviationRows", "bonusPayable", "bonusSummary"
+  "bonusRows", "deviationRows", "bonusPayable", "bonusSummary",
+  "approvalsList", "approvalsSummary"
 ];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const query = new URLSearchParams(location.search);
@@ -231,6 +233,69 @@ function renderHospitalLayer() {
 }
 el.hospitalToggle?.addEventListener("change", async () => { await ensureHospitals(); renderHospitalLayer(); });
 el.hospitalTypeFilter?.addEventListener("change", renderHospitalLayer);
+
+function renderApprovals() {
+  if (!el.approvalsList) return;
+  const rows = state.approvals || [];
+  el.approvalsSummary.textContent = rows.length ? `${rows.length} awaiting approval` : "Nothing awaiting approval";
+  if (!rows.length) {
+    el.approvalsList.innerHTML = '<div class="empty">No operators have accepted their contract and are awaiting approval.</div>';
+    return;
+  }
+  const daysSince = (iso) => {
+    if (!iso) return "";
+    const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+    return d <= 0 ? "accepted today" : `accepted ${d}d ago`;
+  };
+  el.approvalsList.innerHTML = rows.map((r) => {
+    const guarantor = r.guarantor_present
+      ? '<span class="pill">Guarantor on file</span>'
+      : '<span class="pill pending">Guarantor missing</span>';
+    const canApproveThis = state.canApprove && r.guarantor_present;
+    const approveTitle = r.guarantor_present ? "Approve and activate" : "Guarantor documentation is missing — HR must upload it first";
+    const actions = state.canApprove
+      ? `<div class="card-actions" style="display:flex;gap:8px;margin-top:10px">
+           <button data-approve="${escapeHtml(r.person_id)}" ${canApproveThis ? "" : "disabled"} title="${escapeHtml(approveTitle)}">Approve &amp; activate</button>
+           <button data-reject="${escapeHtml(r.person_id)}" class="danger">Reject</button>
+         </div>`
+      : '<p class="subtle" style="margin-top:10px">View only — you don’t hold approval permission.</p>';
+    return `<div class="summary-card">
+      <div class="card-heading"><div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml(r.operator_class || "")}</small></div><span class="pill">Awaiting approval</span></div>
+      <div class="card-tags" style="display:flex;gap:8px;margin:8px 0;flex-wrap:wrap">${guarantor}<span class="pill">${daysSince(r.accepted_at)}</span></div>
+      ${actions}
+    </div>`;
+  }).join("");
+}
+
+async function actOnApproval(personId, action, reason) {
+  el.notice.classList.remove("error");
+  el.notice.textContent = action === "approve" ? "Activating operator…" : "Rejecting operator…";
+  try {
+    await ops(`/ops/v1/operator-contracts/${personId}/${action}`, {
+      method: "POST",
+      headers: { "Idempotency-Key": key(`mgr-${action}`) },
+      body: JSON.stringify(action === "reject" ? { reason } : {})
+    });
+    el.notice.textContent = action === "approve" ? "Operator approved and activated." : "Operator rejected.";
+    await refresh();
+  } catch (error) {
+    el.notice.classList.add("error");
+    el.notice.textContent = error.message || "Action failed.";
+  }
+}
+
+el.approvalsList?.addEventListener("click", async (event) => {
+  const approveBtn = event.target.closest("[data-approve]");
+  const rejectBtn = event.target.closest("[data-reject]");
+  if (approveBtn && !approveBtn.disabled) {
+    if (!window.confirm("Approve and activate this operator? They become live immediately.")) return;
+    await actOnApproval(approveBtn.dataset.approve, "approve");
+  } else if (rejectBtn && !rejectBtn.disabled) {
+    const reason = window.prompt("Reject this operator? This is PERMANENT — they cannot be re-onboarded. Reason (optional):");
+    if (reason === null) return;
+    await actOnApproval(rejectBtn.dataset.reject, "reject", reason);
+  }
+});
 
 function renderEscalations() {
   const queue = state.escalations;
@@ -538,6 +603,7 @@ function unlockSubmitButtons() {
 function render() {
   unlockSubmitButtons();
   renderPortfolio();
+  renderApprovals();
   renderEscalations();
   renderFleetMap();
   renderIntegrations();
@@ -666,9 +732,16 @@ async function refresh({ allowClamp = false } = {}) {
   connection("", "Connecting");
   el.notice.classList.remove("error");
   el.notice.textContent = "Loading scoped Manager data...";
-  const [people, amoebas, operators, allPerformance] = await Promise.all([
-    foundation("/identity/v1/people"), foundation("/amoeba/v1/amoebas"), ops("/ops/v1/operators"), ops("/ops/v1/daily-performance")
+  const [people, amoebas, operators, allPerformance, me, pipeline] = await Promise.all([
+    foundation("/identity/v1/people"), foundation("/amoeba/v1/amoebas"), ops("/ops/v1/operators"), ops("/ops/v1/daily-performance"),
+    foundation("/identity/v1/me").catch(() => ({})),
+    ops("/ops/v1/contract-approvals").catch(() => ({ data: [] }))
   ]);
+  const meRoles = Array.isArray(me?.roles) ? me.roles : [];
+  const meAssignments = Array.isArray(me?.role_assignments) ? me.role_assignments : [];
+  state.canApprove = meRoles.includes("owner") || meRoles.includes("admin")
+    || meAssignments.some((a) => a.role === "operator:approve" && a.status === "active");
+  state.approvals = pipeline.data || [];
   const dates = [...new Set(allPerformance.data.map((item) => String(item.record_date).slice(0, 10)))].sort().reverse();
   let dateFrom = el.dateFrom.value || el.dateTo.value || lagosToday();
   let dateTo = el.dateTo.value || dateFrom;
