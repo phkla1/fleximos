@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { OpsService } from "./ops.service.js";
 import { createTrackerConnectors } from "./connectors/tracker.factory.js";
 import { speedafConfigFromEnv } from "./connectors/speedaf.connector.js";
+import { indriveConfigFromEnv } from "./connectors/indrive.connector.js";
 
 type DueJob = {
   jobName: string;
@@ -60,6 +61,11 @@ export class SchedulerService {
     // Speedaf headless export pull, hourly 24/7, so we own the delivery history
     // as system-of-record. Off unless configured.
     if (speedafConfigFromEnv() && minute === 0) add("speedaf-delivery-pull");
+    // inDrive fleet workbook (Google Sheet) refreshes nightly; pull once at 06:00
+    // WAT for the previous day. Off unless the service-account creds are configured,
+    // so an unconfigured server never queues a failing run. Re-reads the rolling
+    // window each run, so late sheet updates self-heal.
+    if (indriveConfigFromEnv() && hour === 6 && minute === 0) add("indrive-operational-ingest", previousDay);
     if (minute % 15 === 0 && hour >= 7 && hour <= 22) add("alert-watchdog");
     if (minute % 5 === 0) add("notification-dispatch");
     if (hour === 19 && minute === 15) add("daily-report-generate");

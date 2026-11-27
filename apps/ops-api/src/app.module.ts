@@ -4,6 +4,7 @@ import { DatabaseService } from "./database.service.js";
 import { DeliveriesController } from "./deliveries.controller.js";
 import { DeliveriesService } from "./deliveries.service.js";
 import { DeliveriesImportService } from "./deliveries-import.service.js";
+import { IndriveIngestService } from "./indrive-ingest.service.js";
 import { AttendanceService } from "./attendance.service.js";
 import { DepthController } from "./depth.controller.js";
 import { DepthService } from "./depth.service.js";
@@ -44,6 +45,7 @@ import { TopPerformerService } from "./top-performer.service.js";
     FlexiPointsService,
     DeliveriesService,
     DeliveriesImportService,
+    IndriveIngestService,
     AttendanceService,
     PlatformConnectorsService,
     NotificationService,

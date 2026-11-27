@@ -234,6 +234,38 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       CREATE INDEX IF NOT EXISTS idx_ops_ingestion_runs_date
         ON ops_ingestion_runs(record_date DESC, started_at DESC);
 
+      -- inDrive per-ride ledger (system-of-record for inDrive). One row per
+      -- completed order, idempotent on order_uuid, so re-reading the rolling
+      -- window just re-upserts. operator_id is NULL until the driver is mapped
+      -- (then the quarantine replays). gmv_ngn carries the per-order gross price
+      -- (inDrive's gmv_clean_local); it is NULL only for orders a sheet hasn't
+      -- priced yet, which the daily-revenue rollup skips.
+      CREATE TABLE IF NOT EXISTS ops_indrive_orders (
+        order_uuid TEXT PRIMARY KEY,
+        platform_account_id TEXT NOT NULL REFERENCES ops_platform_accounts(platform_account_id),
+        driver_id TEXT NOT NULL,
+        operator_id TEXT REFERENCES ops_operators(operator_id),
+        order_date DATE,
+        order_timestamp TIMESTAMPTZ,
+        distance_km NUMERIC(10, 3),
+        gmv_ngn NUMERIC(12, 2),
+        from_address TEXT,
+        to_address TEXT,
+        week_start DATE,
+        week_end DATE,
+        driver_name TEXT,
+        driver_phone TEXT,
+        vehicle_plate TEXT,
+        raw JSONB,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_ops_indrive_orders_operator_date
+        ON ops_indrive_orders(operator_id, order_date);
+      CREATE INDEX IF NOT EXISTS idx_ops_indrive_orders_driver_date
+        ON ops_indrive_orders(driver_id, order_date);
+
       CREATE TABLE IF NOT EXISTS ops_platform_daily_records (
         daily_record_id TEXT PRIMARY KEY,
         operator_id TEXT NOT NULL REFERENCES ops_operators(operator_id),

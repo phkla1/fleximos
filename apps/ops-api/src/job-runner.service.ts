@@ -6,6 +6,7 @@ import { PlatformConnectorsService } from "./platform-connectors.service.js";
 import { NotificationService } from "./notification.service.js";
 import { TrackerIngestService } from "./tracker-ingest.service.js";
 import { DeliveriesImportService } from "./deliveries-import.service.js";
+import { IndriveIngestService } from "./indrive-ingest.service.js";
 import { TopPerformerService } from "./top-performer.service.js";
 
 type JobRun = {
@@ -25,6 +26,7 @@ export class JobRunnerService {
     @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(TrackerIngestService) private readonly trackerIngest: TrackerIngestService,
     @Inject(DeliveriesImportService) private readonly deliveryImports: DeliveriesImportService,
+    @Inject(IndriveIngestService) private readonly indriveIngest: IndriveIngestService,
     @Inject(PacingService) private readonly pacing: PacingService,
     @Inject(TopPerformerService) private readonly topPerformer: TopPerformerService
   ) {}
@@ -91,6 +93,11 @@ export class JobRunnerService {
     if (run.job_name === "speedaf-delivery-pull") {
       const result = await this.deliveryImports.pullSpeedaf("person_system", date);
       return { received: result.row_count, upserted: result.matched_count, rejected: result.unmapped_count };
+    }
+    if (run.job_name === "indrive-operational-ingest") {
+      const result: any = await this.indriveIngest.pull(date);
+      await this.alertUnmatchedDrivers();
+      return { received: Number(result.received || 0), upserted: Number(result.mapped || 0), rejected: Number(result.unmapped || 0) };
     }
     if (run.job_name === "distance-daily-retry") return this.trackerIngest.backfillMissing(date, 7);
     if (run.job_name === "notification-dispatch") {
