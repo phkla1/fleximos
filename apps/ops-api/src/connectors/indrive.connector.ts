@@ -3,20 +3,23 @@ import fs from "node:fs";
 import { integrationVar } from "../integration-env.js";
 
 // inDrive has no API yet, so we read the fleet workbook inDrive shares with us
-// (a Google Sheet, BigQuery-backed). The authoritative, nightly-refreshed data
-// lives in the CONNECTED tabs — `orders_list` (one row per completed order, with
-// a stable order_uuid + exact timestamp) and `extract` (weekly per-driver money).
-// We read structured cells BY HEADER NAME via the Sheets API, never by column
-// position, because the workbook's columns drift and some tabs are hand-maintained.
+// (a Google Sheet, BigQuery-backed). The live data lives in CONNECTED tabs
+// (`orders_list`, `extract`) — but the Sheets *values* API cannot read a Connected
+// Sheet's cells (it returns HTTP 400), so we read inDrive's cell-EXTRACTED copies,
+// which they refresh nightly: `order_list_extract` (one row per completed order,
+// stable order_uuid + exact timestamp — our spine) and `report trial` (weekly
+// per-driver money). We read cells BY HEADER NAME via the Sheets API, never by
+// column position, because the columns drift and some tabs are hand-maintained.
+// Tab names are overridable via INDRIVE_LAGOS_{ORDERS,ROSTER,WEEKLY}_TAB.
 //
 // Access is a dedicated Google service account (read-only), its email shared as a
 // Viewer on the sheet. Fully env-gated: off unless the SA credentials (or a test
 // fixture) are configured, so an unconfigured server never calls Google.
 //
-// Per-ride MONEY arrives as the `gmv_clean_local` column on `orders_list` (added by
-// inDrive Nov 2026) — per-order GROSS price in NGN. Net take-home is gmv*(1-commission).
-// We read it by header and stay null-safe: if a row or tab lacks it, that order's gmv
-// is null and the daily-revenue rollup skips it rather than publishing a zero day.
+// Per-ride MONEY arrives as the `gmv_clean_local` column on order_list_extract
+// (added by inDrive Nov 2026) — per-order GROSS price in NGN. Net take-home is
+// gmv*(1-commission). We read it by header and stay null-safe: if a row or tab
+// lacks it, that order's gmv is null and the rollup skips it (no zero-earnings day).
 
 export type IndriveConfig = {
   sheetId: string;
@@ -75,9 +78,11 @@ export function indriveConfigFromEnv(env = process.env): IndriveConfig | null {
     sheetId: sheetId || "",
     saEmail: saEmail || undefined,
     privateKey,
-    ordersTab: v("INDRIVE_LAGOS_ORDERS_TAB") || "orders_list",
+    // Cell-extracted tabs (the Sheets values API cannot read the connected
+    // orders_list/extract tabs directly — they 400). Overridable per deployment.
+    ordersTab: v("INDRIVE_LAGOS_ORDERS_TAB") || "order_list_extract",
     rosterTab: v("INDRIVE_LAGOS_ROSTER_TAB") || "Source",
-    weeklyTab: v("INDRIVE_LAGOS_WEEKLY_TAB") || "extract",
+    weeklyTab: v("INDRIVE_LAGOS_WEEKLY_TAB") || "report trial",
     fixtureFile: fixtureFile || undefined
   };
 }
