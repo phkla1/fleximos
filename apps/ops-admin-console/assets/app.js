@@ -2979,26 +2979,19 @@ const bf = {
   discoverDate: () => document.getElementById("backfillDiscoverDate"),
   from: () => document.getElementById("backfillFrom"),
   to: () => document.getElementById("backfillTo"),
-  file: () => document.getElementById("backfillFile"),
   apiInputs: () => document.getElementById("backfillApiInputs"),
-  fileInputs: () => document.getElementById("backfillFileInputs"),
   commit: () => document.querySelector('#backfillPanel [data-backfill="commit"]'),
   result: () => document.getElementById("backfillResult"),
   ids: () => document.getElementById("backfillIds"),
   report: () => document.getElementById("backfillReport")
 };
 
-function backfillMode() {
-  const opt = bf.source().selectedOptions[0];
-  return opt ? opt.dataset.mode : "";
-}
-
-// Ride-platform sources only (api = Bolt, file = inDrive). Speedaf and manual
-// sources are excluded — Speedaf history loads from the Deliver tab.
+// API-backed ride platforms only (Bolt). inDrive history arrives via its daily
+// sheet pull and Speedaf via the Deliver tab, so neither is backfilled here.
 function populateBackfillSources() {
   const select = bf.source();
   if (!select) return;
-  const sources = state.platformAccounts.filter((a) => a.is_active && ["api", "file"].includes(a.integration_mode || "api"));
+  const sources = state.platformAccounts.filter((a) => a.is_active && (a.integration_mode || "api") === "api");
   const prev = select.value;
   select.innerHTML = sources.length
     ? sources.map((a) => `<option value="${escapeHtml(a.platform_account_id)}" data-mode="${escapeHtml(a.integration_mode || "api")}">${escapeHtml(a.display_name)} · ${escapeHtml(a.platform)} · ${escapeHtml(a.integration_mode || "api")}</option>`).join("")
@@ -3008,11 +3001,7 @@ function populateBackfillSources() {
 }
 
 function syncBackfillInputs() {
-  const mode = backfillMode();
-  // Toggle via inline display, not the `hidden` attribute: these wrappers carry a
-  // flex display class that would otherwise override [hidden].
-  bf.apiInputs().style.display = mode === "api" ? "" : "none";
-  bf.fileInputs().style.display = mode === "file" ? "" : "none";
+  bf.apiInputs().style.display = "";
   if (!bf.discoverDate().value) bf.discoverDate().value = lagosToday();
   if (!bf.to().value) bf.to().value = lagosToday();
   if (!bf.from().value) { const d = new Date(`${lagosToday()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 6); bf.from().value = d.toISOString().slice(0, 10); }
@@ -3023,18 +3012,6 @@ function resetBackfillRun() {
   bf.commit().disabled = true;
   bf.result().textContent = "";
   bf.report().innerHTML = "";
-}
-
-async function backfillFileBase64() {
-  const file = bf.file().files[0];
-  if (!file) throw new Error("Choose the inDrive workbook first.");
-  if (file.size > 16 * 1024 * 1024) throw new Error("File is larger than 16MB.");
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1]);
-    reader.onerror = () => reject(new Error("Could not read the file."));
-    reader.readAsDataURL(file);
-  });
 }
 
 function operatorPerson(operatorId) {
@@ -3061,9 +3038,7 @@ async function discoverBackfill() {
   bf.ids().innerHTML = "";
   bf.report().innerHTML = "";
   try {
-    const body = { platform_account_id: platformAccountId };
-    if (backfillMode() === "file") { body.file_base64 = await backfillFileBase64(); body.file_name = bf.file().files[0]?.name; }
-    else body.record_date = bf.discoverDate().value;
+    const body = { platform_account_id: platformAccountId, record_date: bf.discoverDate().value };
     const data = await ops("/ops/v1/backfill/discover", { method: "POST", body: JSON.stringify(body) });
     renderBackfillIds(data, platformAccountId);
     bf.report().innerHTML = schemaFindingsHtml(data.schema);
@@ -3116,7 +3091,6 @@ async function mapBackfillId(platformOperatorId, platformAccountId, selectEl, bu
 async function runBackfill(mode) {
   const platformAccountId = bf.source().value;
   if (!platformAccountId) return;
-  const srcMode = backfillMode();
   const result = bf.result();
   const panel = document.getElementById("backfillPanel");
   const buttons = [...panel.querySelectorAll(".import-actions button")];
@@ -3124,14 +3098,8 @@ async function runBackfill(mode) {
   result.className = "import-summary";
   result.textContent = mode === "commit" ? "Committing…" : "Previewing…";
   try {
-    let report;
-    if (srcMode === "file") {
-      const file_base64 = await backfillFileBase64();
-      report = await ops("/ops/v1/backfill/indrive", { method: "POST", body: JSON.stringify({ platform_account_id: platformAccountId, file_base64, file_name: bf.file().files[0]?.name, dry_run: mode !== "commit" }) });
-    } else {
-      report = await ops("/ops/v1/backfill/platform", { method: "POST", body: JSON.stringify({ platform_account_id: platformAccountId, date_from: bf.from().value, date_to: bf.to().value, dry_run: mode !== "commit" }) });
-    }
-    renderBackfillReport(report, srcMode);
+    const report = await ops("/ops/v1/backfill/platform", { method: "POST", body: JSON.stringify({ platform_account_id: platformAccountId, date_from: bf.from().value, date_to: bf.to().value, dry_run: mode !== "commit" }) });
+    renderBackfillReport(report);
     if (!report.dry_run && !report.blocked) await refresh(`Backfilled ${report.summary.upserted} daily record${report.summary.upserted === 1 ? "" : "s"}.`);
     // Dry-run never upserts; enable Commit only after a dry-run that found mapped
     // rows to land AND the schema guard did not block. Re-lock after commit.
@@ -3144,29 +3112,22 @@ async function runBackfill(mode) {
   }
 }
 
-function renderBackfillReport(report, srcMode) {
+function renderBackfillReport(report) {
   const s = report.summary;
   const result = bf.result();
-  const schemaHtml = schemaFindingsHtml(report.schema);
   // A blocked import wrote nothing — show the guard's findings, no per-date table.
   if (report.blocked) {
     result.className = "import-summary err";
-    result.textContent = (report.schema && report.schema.banner) || "Import held — the file format changed.";
-    bf.report().innerHTML = schemaHtml;
+    result.textContent = (report.schema && report.schema.banner) || "Import held — the source format changed.";
+    bf.report().innerHTML = schemaFindingsHtml(report.schema);
     return;
   }
-  result.className = "import-summary " + (s.rejected || s.unmapped || s.unmapped_drivers || schemaHtml ? "warn" : "ok");
+  result.className = "import-summary " + (s.rejected || s.unmapped ? "warn" : "ok");
   const head = report.dry_run ? "Dry-run" : "Committed";
   const landed = report.dry_run ? `would land ${s.mapped}` : `${s.upserted} landed, ${s.rejected} rejected`;
-  if (srcMode === "file") {
-    result.textContent = `${head}: ${s.records} daily record${s.records === 1 ? "" : "s"} across ${s.dates} day${s.dates === 1 ? "" : "s"} · ${s.drivers} driver${s.drivers === 1 ? "" : "s"} (${s.unmapped_drivers} unmapped) · ${landed}.`;
-    const rows = report.dates.map((d) => `<tr class="${d.error ? "err" : d.unmapped ? "skip" : "ok"}"><td>${escapeHtml(d.record_date)}</td><td>${d.records}</td><td>${d.mapped}</td><td>${d.unmapped}</td><td>${report.dry_run ? "—" : d.upserted}</td><td>${escapeHtml(d.error || "")}</td></tr>`).join("");
-    bf.report().innerHTML = schemaHtml + `<table class="import-table"><thead><tr><th>Date</th><th>Records</th><th>Mapped</th><th>Unmapped</th><th>Landed</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table>`;
-  } else {
-    result.textContent = `${head}: ${s.received} row${s.received === 1 ? "" : "s"} across ${s.days} day${s.days === 1 ? "" : "s"} · ${s.unmapped} unmapped · ${landed}.`;
-    const rows = report.days.map((d) => `<tr class="${d.error ? "err" : d.unmapped ? "skip" : "ok"}"><td>${escapeHtml(d.record_date)}</td><td>${d.received}</td><td>${d.mapped}</td><td>${d.unmapped}</td><td>${report.dry_run ? "—" : d.upserted}</td><td>${escapeHtml(d.error || "")}</td></tr>`).join("");
-    bf.report().innerHTML = `<table class="import-table"><thead><tr><th>Date</th><th>Received</th><th>Mapped</th><th>Unmapped</th><th>Landed</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table>`;
-  }
+  result.textContent = `${head}: ${s.received} row${s.received === 1 ? "" : "s"} across ${s.days} day${s.days === 1 ? "" : "s"} · ${s.unmapped} unmapped · ${landed}.`;
+  const rows = report.days.map((d) => `<tr class="${d.error ? "err" : d.unmapped ? "skip" : "ok"}"><td>${escapeHtml(d.record_date)}</td><td>${d.received}</td><td>${d.mapped}</td><td>${d.unmapped}</td><td>${report.dry_run ? "—" : d.upserted}</td><td>${escapeHtml(d.error || "")}</td></tr>`).join("");
+  bf.report().innerHTML = `<table class="import-table"><thead><tr><th>Date</th><th>Received</th><th>Mapped</th><th>Unmapped</th><th>Landed</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 if (bf.source()) {
@@ -3181,7 +3142,7 @@ if (bf.source()) {
       void mapBackfillId(mapBtn.dataset.mapBtn, mapBtn.dataset.account, sel, mapBtn);
     }
   });
-  [bf.from(), bf.to(), bf.file(), bf.discoverDate()].forEach((input) => input && input.addEventListener("change", resetBackfillRun));
+  [bf.from(), bf.to(), bf.discoverDate()].forEach((input) => input && input.addEventListener("change", resetBackfillRun));
 }
 
 el.actionDialog.addEventListener("close", async () => {

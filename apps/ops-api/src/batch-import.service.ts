@@ -740,13 +740,24 @@ export class BatchImportService {
       platform_operator_id: ["driver identifier"],
       name: ["driver", "driver name", "name"],
       phone: ["phone", "phone number", "msisdn", "mobile"],
+      nin: ["nin", "national id"],
       email: ["email", "e mail"],
       vehicle_plate: ["current vehicle", "vehicle", "plate", "registration"]
+    },
+    // inDrive's order_list_extract ships driver_id, name, phone, nin and
+    // license_plate (no email). NIN is the strong key the nightly ingest matches on.
+    indrive: {
+      platform_operator_id: ["driver id", "driver identifier", "driver uuid", "done driver id"],
+      name: ["name", "driver name", "driver"],
+      phone: ["phone", "phone number", "msisdn", "mobile"],
+      nin: ["nin", "national id"],
+      vehicle_plate: ["license plate", "plate", "vehicle plate"]
     },
     _default: {
       platform_operator_id: ["platform operator id", "driver identifier", "driver uuid", "driver id", "courier id", "operator id"],
       name: ["driver", "driver name", "courier", "name", "full name"],
       phone: ["phone", "phone number", "msisdn", "mobile", "contact"],
+      nin: ["nin", "national id"],
       email: ["email", "e mail"],
       vehicle_plate: ["current vehicle", "vehicle", "plate", "registration", "reg"]
     }
@@ -817,7 +828,9 @@ export class BatchImportService {
       const p = op ? personById.get(op.person_id) : null;
       return (p && (p.display_name || p.legal_name)) || operatorId;
     };
+    const ninKey = (v: unknown) => String(v ?? "").replace(/\D/g, "");
     const phoneIdx = new Map<string, string[]>();
+    const ninIdx = new Map<string, string[]>();
     const emailIdx = new Map<string, string[]>();
     const plateIdx = new Map<string, string[]>();
     const add = (map: Map<string, string[]>, k: string, operatorId: string) => {
@@ -826,6 +839,7 @@ export class BatchImportService {
     for (const op of roster as any[]) {
       const p: any = personById.get(op.person_id) || {};
       add(phoneIdx, this.phoneKey(p.phone), op.operator_id);
+      add(ninIdx, ninKey(p.nin), op.operator_id);
       add(emailIdx, p.email ? String(p.email).trim().toLowerCase() : "", op.operator_id);
       add(plateIdx, op.vehicle_plate ? this.normPlate(op.vehicle_plate) : "", op.operator_id);
     }
@@ -843,11 +857,13 @@ export class BatchImportService {
       (users as any[]).filter((u) => u.status === "active" && Array.isArray(u.roles) && u.roles.includes("operator")).map((u) => u.person_id)
     );
     const personPhoneIdx = new Map<string, any>();
+    const personNinIdx = new Map<string, any>();
     const personEmailIdx = new Map<string, any>();
     for (const p of people as any[]) {
       if (String(p.global_status || "active") !== "active") continue;
       const info = { person_id: p.person_id, name: p.display_name || p.legal_name || p.person_id };
       const ph = this.phoneKey(p.phone); if (ph && !personPhoneIdx.has(ph)) personPhoneIdx.set(ph, info);
+      const pn = ninKey(p.nin); if (pn && !personNinIdx.has(pn)) personNinIdx.set(pn, info);
       const em = p.email ? String(p.email).trim().toLowerCase() : ""; if (em && !personEmailIdx.has(em)) personEmailIdx.set(em, info);
     }
 
@@ -864,33 +880,42 @@ export class BatchImportService {
         continue;
       }
       const phone = this.phoneKey(rawPhone);
+      const nin = (rec as any).nin ? ninKey((rec as any).nin) : "";
       const email = (rec as any).email ? String((rec as any).email).trim().toLowerCase() : "";
       const plate = (rec as any).vehicle_plate ? this.normPlate(this.platePart((rec as any).vehicle_plate)) : "";
       const phoneOps = phone ? (phoneIdx.get(phone) || []) : [];
+      const ninOps = nin ? (ninIdx.get(nin) || []) : [];
       const emailOps = email ? (emailIdx.get(email) || []) : [];
       const plateOps = plate ? (plateIdx.get(plate) || []) : [];
-      const phoneOp = single(phoneOps), emailOp = single(emailOps), plateOp = single(plateOps);
+      const phoneOp = single(phoneOps), ninOp = single(ninOps), emailOp = single(emailOps), plateOp = single(plateOps);
       const matchedKeys: string[] = [];
       let candidate: string | null = null;
       let tier = "no_match";
       let reason = "";
-      if (phoneOp) {
-        candidate = phoneOp;
-        matchedKeys.push("phone");
-        if (emailOp === phoneOp) matchedKeys.push("email");
-        if (plateOp === phoneOp) matchedKeys.push("plate");
-        const contra = (emailOp && emailOp !== phoneOp) || (plateOp && plateOp !== phoneOp);
+      // Phone and NIN are the strong identity keys — the same pair the nightly
+      // ingest and the operator/people importers match on; email + plate only
+      // corroborate. NIN is a unique national id, so it maps on its own.
+      if (phoneOp && ninOp && phoneOp !== ninOp) {
+        candidate = ninOp; matchedKeys.push("nin");
+        tier = "confirm"; reason = `NIN matches ${label(ninOp)} but phone matches ${label(phoneOp)} — confirm`;
+      } else if (phoneOp || ninOp) {
+        candidate = phoneOp || ninOp;
+        if (phoneOp === candidate) matchedKeys.push("phone");
+        if (ninOp === candidate) matchedKeys.push("nin");
+        if (emailOp === candidate) matchedKeys.push("email");
+        if (plateOp === candidate) matchedKeys.push("plate");
+        const contra = (emailOp && emailOp !== candidate) || (plateOp && plateOp !== candidate);
         tier = contra ? "confirm" : "auto";
-        reason = contra ? "phone matches one rider but plate/email another" : "phone match";
+        reason = contra ? "a strong key matches one rider but plate/email another" : `${matchedKeys.join(" + ")} match`;
       } else if (emailOp && plateOp && emailOp === plateOp) {
         candidate = emailOp; matchedKeys.push("email", "plate"); tier = "auto"; reason = "email + plate agree";
       } else if (emailOp || plateOp) {
         candidate = emailOp || plateOp; matchedKeys.push(emailOp ? "email" : "plate"); tier = "confirm";
-        reason = (phoneOps.length > 1) ? "phone matches several riders; one secondary key" : "only one key matched (phone didn't)";
-      } else if (phoneOps.length > 1 || emailOps.length > 1 || plateOps.length > 1) {
+        reason = (phoneOps.length > 1 || ninOps.length > 1) ? "a strong key matches several riders; one secondary key" : "only one key matched (phone/NIN didn't)";
+      } else if (phoneOps.length > 1 || ninOps.length > 1 || emailOps.length > 1 || plateOps.length > 1) {
         tier = "confirm"; reason = "a key matches several riders";
       } else {
-        tier = "no_match"; reason = "no phone/email/plate match";
+        tier = "no_match"; reason = "no phone/NIN/email/plate match";
       }
       // Overlay existing-registration state.
       if (candidate) {
@@ -910,11 +935,12 @@ export class BatchImportService {
       let personMatch: any = null;
       if (!candidate && tier === "no_match") {
         const viaPhone = phone ? personPhoneIdx.get(phone) : null;
+        const viaNin = nin ? personNinIdx.get(nin) : null;
         const viaEmail = email ? personEmailIdx.get(email) : null;
-        const person = viaPhone || viaEmail;
+        const person = viaPhone || viaNin || viaEmail;
         if (person) {
           personMatch = person;
-          matchedKeys.push(viaPhone ? "phone·person" : "email·person");
+          matchedKeys.push(viaPhone ? "phone·person" : viaNin ? "nin·person" : "email·person");
           const opStatus = operatorStatusByPerson.get(person.person_id);
           tier = "no_operator";
           if (opStatus) {

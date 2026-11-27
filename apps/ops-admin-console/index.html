@@ -198,7 +198,7 @@
         <div id="jobHealthMetrics" class="metrics health-metrics"></div>
         <details class="management-panel" id="backfillPanel">
           <summary>Backfill revenue history</summary>
-          <p class="panel-intro">Load past daily records for a ride platform. <strong>Bolt</strong> pulls a date range straight from its API; <strong>inDrive</strong> reads its weekly Excel and splits each week into days from the order rows (money is allocated, so it lands flagged <em>estimated</em>). First <strong>Discover</strong> the platform ids and map any unmapped rider — an unmapped id is dropped on import. Then <strong>Preview</strong> (writes nothing) and <strong>Commit</strong>. One run covers up to 31 days; rows are tagged <code>migration</code>. Speedaf history is loaded from the Deliver tab, not here.</p>
+          <p class="panel-intro">Load past daily records for a ride platform that has an API. <strong>Bolt</strong> pulls a date range straight from its API. First <strong>Discover</strong> the platform ids and map any unmapped rider — an unmapped id is dropped on import. Then <strong>Preview</strong> (writes nothing) and <strong>Commit</strong>. One run covers up to 31 days; rows are tagged <code>migration</code>. <strong>inDrive</strong> history arrives automatically through its daily sheet pull, and Speedaf history loads from the Deliver tab — neither is loaded here.</p>
           <div class="import-controls">
             <label class="import-file">Revenue source<select id="backfillSource"></select></label>
             <span id="backfillApiInputs" class="import-controls" hidden>
@@ -206,7 +206,6 @@
               <label class="import-file">From<input type="date" id="backfillFrom" /></label>
               <label class="import-file">To<input type="date" id="backfillTo" /></label>
             </span>
-            <label class="import-file" id="backfillFileInputs" hidden>inDrive workbook (.xlsx)<input type="file" id="backfillFile" accept=".xlsx" /></label>
           </div>
           <div class="import-actions">
             <button type="button" id="backfillDiscoverBtn" class="ghost">Discover ids</button>
@@ -447,7 +446,7 @@
 
         <details class="management-panel" id="platformMapPanel">
           <summary>Map a platform report</summary>
-          <p class="form-hint">Register many operators on a ride platform at once, instead of one by one. Pick the platform account, upload its driver report (e.g. Bolt's <em>Drivers Performance</em> export), and <strong>Preview</strong> — each driver is matched to an operator by <strong>phone</strong> (corroborated by email / vehicle plate). Obvious matches are pre-ticked; anything unsure is flagged to confirm or skip. The report must carry a <strong>driver id, name and phone</strong>. Committing also replays any of that driver's quarantined records, so past revenue lands.</p>
+          <p class="form-hint">Register many operators on a ride platform at once, instead of one by one. Pick the platform account, upload its driver report (Bolt's <em>Drivers Performance</em> export, or inDrive's <em>order_list_extract</em>), and <strong>Preview</strong> — each driver is matched to an operator by <strong>phone or NIN</strong> (corroborated by vehicle plate / email where present), the same keys the nightly ingest uses. Obvious matches are pre-ticked; anything unsure is flagged to confirm or skip. The report must carry a <strong>driver id, name and phone</strong> (NIN strengthens the match). Committing also replays any of that driver's quarantined records, so past revenue lands.</p>
           <div class="import-controls">
             <label class="import-file">Platform account<select id="platformMapAccount"></select></label>
             <label class="import-file">Choose report (.csv or .xlsx)<input type="file" id="platformMapFile" accept=".csv,.xlsx,text/csv" /></label>
