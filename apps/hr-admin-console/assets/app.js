@@ -382,29 +382,24 @@ function renderSites() {
         <td class="gps-edit"><input data-field="gps_lat" type="number" step="any" value="${escapeHtml(s.gps_lat ?? "")}" placeholder="lat" /><input data-field="gps_lng" type="number" step="any" value="${escapeHtml(s.gps_lng ?? "")}" placeholder="lng" /></td>
         <td><input data-field="alert_radius_m" type="number" min="1" value="${escapeHtml(s.alert_radius_m)}" /></td>
         <td><input data-field="accommodation_capacity" type="number" min="0" value="${escapeHtml(s.accommodation_capacity ?? 0)}" /></td>
-        <td><input data-field="is_primary" type="checkbox" ${s.is_primary ? "checked" : ""} /></td>
         <td><select data-field="status">${statusOptions("site", s.status)}</select></td>
         ${actionsCell("sites", id, s.status)}</tr>`;
     }
+    // A site hosts 0..N amoebas, each based here via its single based-at link.
+    // Placement is managed on the amoeba side (Based at + Move); this view is read-only.
     const linked = (s.amoeba_ids && s.amoeba_ids.length) ? s.amoeba_ids : [s.amoeba_id].filter(Boolean);
-    const chips = linked.map((aid) => {
-      const isPrimary = aid === s.amoeba_id;
-      return `<span class="amoeba-chip${isPrimary ? " primary" : ""}">${escapeHtml(amoebaName(aid))}${isPrimary ? " ★" : `<button type="button" class="chip-x" data-unshare-site="${escapeHtml(id)}" data-unshare-amoeba="${escapeHtml(aid)}" title="Stop sharing with this amoeba">✕</button>`}</span>`;
-    }).join(" ");
-    const addable = state.amoebas.filter((a) => !assigned.has(a.amoeba_id) && a.status !== "archived");
-    const shareCtl = addable.length
-      ? `<div class="amoeba-share-row"><select data-share-pick="${escapeHtml(id)}">${optionList(addable, (a) => a.amoeba_id, (a) => a.name)}</select><button type="button" class="ghost tiny" data-share-site="${escapeHtml(id)}">＋ share</button></div>`
-      : "";
+    const chips = linked.length
+      ? linked.map((aid) => `<span class="amoeba-chip">${escapeHtml(amoebaName(aid))}</span>`).join(" ")
+      : `<span class="muted">unoccupied</span>`;
     return `<tr data-row="sites:${escapeHtml(id)}">
       <td><strong>${escapeHtml(s.name)}</strong>${s.address ? `<small>${escapeHtml(s.address)}</small>` : ""}</td>
-      <td class="site-amoebas">${chips}${shareCtl}</td>
+      <td class="site-amoebas">${chips}</td>
       <td>${s.gps_lat != null && s.gps_lng != null ? `${Number(s.gps_lat).toFixed(4)}, ${Number(s.gps_lng).toFixed(4)}` : "—"}</td>
       <td>${escapeHtml(s.alert_radius_m)} m</td>
       <td>${Number(s.accommodation_capacity ?? 0)}${Number(s.accommodation_capacity ?? 0) ? " 🛏" : ""}</td>
-      <td>${s.is_primary ? "★" : "—"}</td>
       <td>${statusPill(s.status)}</td>
       ${actionsCell("sites", id, s.status)}</tr>`;
-  }).join("") : `<tr><td colspan="8" class="empty">No sites match this view.</td></tr>`;
+  }).join("") : `<tr><td colspan="7" class="empty">No sites match this view.</td></tr>`;
 }
 
 function renderServiceAccounts() {
@@ -822,8 +817,7 @@ bindCreate(els.roleAssignmentForm, "/identity/v1/role-assignments", "role-assign
   return b;
 }, "Access grant");
 bindCreate(els.amoebaForm, "/amoeba/v1/amoebas", "amoeba", (b) => { if (!b.supervisor_person_id) delete b.supervisor_person_id; return b; }, "Amoeba");
-bindCreate(els.siteForm, "/amoeba/v1/sites", "site", (b, form) => {
-  b.is_primary = form.elements.is_primary.checked;
+bindCreate(els.siteForm, "/amoeba/v1/sites", "site", (b) => {
   b.gps_lat = round6(cleanOptional(b.gps_lat)); b.gps_lng = round6(cleanOptional(b.gps_lng)); b.alert_radius_m = Number(b.alert_radius_m);
   b.address = cleanOptional(b.address); b.accommodation_capacity = Number(b.accommodation_capacity || 0);
   return b;
@@ -954,7 +948,7 @@ const SAVE = {
     return "Amoeba updated.";
   },
   sites: async (id, row) => {
-    const b = rowBody(row, ["name", "amoeba_id", "gps_lat", "gps_lng", "alert_radius_m", "address", "accommodation_capacity", "is_primary", "status"]);
+    const b = rowBody(row, ["name", "amoeba_id", "gps_lat", "gps_lng", "alert_radius_m", "address", "accommodation_capacity", "status"]);
     b.gps_lat = round6(cleanOptional(b.gps_lat)); b.gps_lng = round6(cleanOptional(b.gps_lng)); b.alert_radius_m = Number(b.alert_radius_m);
     b.address = cleanOptional(b.address); b.accommodation_capacity = Number(b.accommodation_capacity || 0);
     await api(`/amoeba/v1/sites/${id}`, { method: "PATCH", headers: { "Idempotency-Key": idempotencyKey("site-update") }, body: JSON.stringify(b) });
@@ -1017,34 +1011,6 @@ document.addEventListener("click", async (event) => {
     save.disabled = true;
     try { const msg = await SAVE[section](id, row); editing[section] = null; roleDraft = null; await refresh(); setNotice(msg); }
     catch (error) { save.disabled = false; setNotice(error.message, true); }
-    return;
-  }
-
-  const shareSite = event.target.closest("[data-share-site]");
-  if (shareSite) {
-    const id = shareSite.dataset.shareSite;
-    const pick = document.querySelector(`[data-share-pick="${CSS.escape(id)}"]`);
-    const amoebaId = pick?.value;
-    if (!amoebaId) { setNotice("Pick an amoeba to share this site with.", true); return; }
-    shareSite.disabled = true;
-    try {
-      await api(`/amoeba/v1/sites/${id}/amoebas`, { method: "POST", headers: { "Idempotency-Key": idempotencyKey("site-share") }, body: JSON.stringify({ amoeba_id: amoebaId }) });
-      await refresh();
-      setNotice(`Site shared with ${amoebaName(amoebaId)}.`);
-    } catch (error) { shareSite.disabled = false; setNotice(error.message, true); }
-    return;
-  }
-
-  const unshareSite = event.target.closest("[data-unshare-site]");
-  if (unshareSite) {
-    const id = unshareSite.dataset.unshareSite; const amoebaId = unshareSite.dataset.unshareAmoeba;
-    askConfirm(`Stop sharing this site with ${amoebaName(amoebaId)}?`, "Operators in that amoeba will no longer have this site available. The site and its other amoeba links are kept.", "Stop sharing", async () => {
-      try {
-        await api(`/amoeba/v1/sites/${id}/amoebas/${amoebaId}`, { method: "DELETE", headers: { "Idempotency-Key": idempotencyKey("site-unshare") } });
-        await refresh();
-        setNotice("Sharing removed.");
-      } catch (error) { setNotice(error.message, true); }
-    });
     return;
   }
 
