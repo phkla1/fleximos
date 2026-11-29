@@ -942,7 +942,11 @@ function render() {
   }, new Map()).values()].map((team) => {
     const totals = team.operators.reduce((sum, operator) => {
       const type = operator.vehicle_type || operator.platforms.find((platform) => platform.vehicle_type)?.vehicle_type;
-      const revenue = Number(operator.ride_revenue_ngn || 0);
+      // Operators/supervisors are measured on NET take-home, not gross ride price
+      // (GMV). The amoeba card's pace must match the supervisor cockpit, which
+      // divides net earnings by the (net) daily target — so use net here too.
+      // Gross (ride_revenue_ngn) is a GMV view only and must be labelled Gross/GMV.
+      const revenue = Number(operator.net_earnings_ngn || 0);
       sum.revenue += revenue;
       sum.target += Number(operator.daily_revenue_target_ngn || 0);
       sum.expected += Number(operator.expected_revenue_ngn || 0);
@@ -971,7 +975,7 @@ function render() {
           <span><strong>₦${team.bikeRevenue.toLocaleString()}</strong> bikes</span>
           <span><strong>${team.alerts}</strong> alerts</span>
         </div>
-        <div class="progress-label"><span>Revenue ₦${team.revenue.toLocaleString()} · Expected ₦${team.expected.toLocaleString()}</span><strong>${progress}%</strong></div>
+        <div class="progress-label"><span>Net ₦${team.revenue.toLocaleString()} · Expected ₦${team.expected.toLocaleString()}</span><strong>${progress}%</strong></div>
         <div class="progress-track"><span style="width:${Math.min(100, progress)}%"></span></div>
         <button type="button" class="secondary team-open" data-open-team="${escapeHtml(team.teamKey)}">Open amoeba</button>
       </article>`;
@@ -1374,7 +1378,7 @@ function render() {
       <article class="report-row">
         <div><strong>${escapeHtml(String(report.record_date).slice(0, 10))}</strong><small>${escapeHtml(report.amoeba_id ? nameForAmoeba(report.amoeba_id) : "Whole company")} · revision ${escapeHtml(report.revision)}</small></div>
         <div><span class="row-label">Operators</span><strong>${escapeHtml(summary.live_operators || 0)} / ${escapeHtml(summary.active_operators || 0)} live</strong><small>${escapeHtml(summary.open_alerts || 0)} open alerts</small></div>
-        <div><span class="row-label">Revenue</span><strong>₦${Number(summary.revenue_total_ngn || 0).toLocaleString()}</strong><small>Cars ₦${Number(summary.car_revenue_ngn || 0).toLocaleString()} · Bikes ₦${Number(summary.motorbike_revenue_ngn || 0).toLocaleString()}</small></div>
+        <div><span class="row-label">Net</span><strong>₦${Number(summary.net_earnings_total_ngn ?? summary.revenue_total_ngn ?? 0).toLocaleString()}</strong><small>Cars ₦${Number(summary.car_net_earnings_ngn ?? summary.car_revenue_ngn ?? 0).toLocaleString()} · Bikes ₦${Number(summary.motorbike_net_earnings_ngn ?? summary.motorbike_revenue_ngn ?? 0).toLocaleString()}</small></div>
         <div><span class="pill">${escapeHtml(report.status)}</span><small>${new Date(report.generated_at).toLocaleString("en-NG")}</small></div>
         <div class="row-actions">
           <button type="button" class="secondary" data-open-report="${escapeHtml(report.report_id)}">Open report</button>
@@ -2529,7 +2533,7 @@ document.addEventListener("click", async (event) => {
       const summary = report.summary || {};
       el.reportDialogSummary.innerHTML = `
         <span><strong>${escapeHtml(summary.live_operators || 0)} / ${escapeHtml(summary.active_operators || 0)}</strong> live operators</span>
-        <span><strong>₦${Number(summary.revenue_total_ngn || 0).toLocaleString()}</strong> total revenue</span>
+        <span><strong>₦${Number(summary.net_earnings_total_ngn ?? summary.revenue_total_ngn ?? 0).toLocaleString()}</strong> net earnings</span>
         <span><strong>${escapeHtml(summary.trips_total || 0)}</strong> trips</span>
         <span><strong>${escapeHtml(summary.open_alerts || 0)}</strong> open alerts</span>`;
       el.reportDialogRows.innerHTML = (report.rows || []).map((row) => `
@@ -2537,7 +2541,7 @@ document.addEventListener("click", async (event) => {
           <td>${escapeHtml(nameForPerson(row.person_id))}${row.accommodated ? ` <span class="pill" title="${escapeHtml(row.accommodation_name || "Company accommodation")}">🏠</span>` : ` <span class="pill superseded" title="Not accommodated">no acc.</span>`}</td>
           <td>${escapeHtml(row.platform_display_name)}</td>
           <td>${escapeHtml(row.trips_completed)} / ${escapeHtml(row.trips_total)}</td>
-          <td>₦${Number(row.ride_revenue_ngn || 0).toLocaleString()}</td>
+          <td>₦${Number(row.net_earnings_ngn ?? row.ride_revenue_ngn ?? 0).toLocaleString()}</td>
           <td>${Number(row.hours_online || 0).toFixed(1)}</td>
           <td><span class="pill">${escapeHtml(row.current_status)}</span></td>
         </tr>`).join("") || `<tr><td colspan="6" class="empty">No operator rows in this report.</td></tr>`;
@@ -2577,11 +2581,11 @@ document.addEventListener("click", async (event) => {
     const team = state.teams.find((item) => item.teamKey === openTeam.dataset.openTeam);
     if (!team) return;
     el.teamDialogTitle.textContent = `${nameForPerson(team.supervisorId)} · ${nameForAmoeba(team.amoebaId)}`;
-    el.teamDialogSummary.textContent = `${team.live} of ${team.operators.length} live · ₦${team.revenue.toLocaleString()} revenue · ${team.alerts} open alerts`;
+    el.teamDialogSummary.textContent = `${team.live} of ${team.operators.length} live · ₦${team.revenue.toLocaleString()} net · ${team.alerts} open alerts`;
     el.teamOperatorList.innerHTML = team.operators.map((item) => `
       <article class="team-operator-row">
         <div><strong>${escapeHtml(nameForPerson(item.person_id))}</strong><small>${escapeHtml(item.vehicle_plate || "No vehicle")} · ${escapeHtml(item.current_status.replaceAll("_", " "))}</small>${item.accommodated ? `<span class="pill" title="${escapeHtml(item.accommodation_name || "Company accommodation")}">🏠 accommodated</span>` : `<span class="pill superseded">not accommodated</span>`}</div>
-        <div><strong>₦${Number(item.ride_revenue_ngn || 0).toLocaleString()}</strong><small>${escapeHtml(String(item.pace_status || "not available").replaceAll("_", " "))}</small></div>
+        <div><strong>₦${Number(item.net_earnings_ngn || 0).toLocaleString()}</strong><small>${escapeHtml(String(item.pace_status || "not available").replaceAll("_", " "))}</small></div>
         <div><strong>${Number(item.hours_online || 0).toFixed(1)}h</strong><small>${Number(item.open_alerts || 0)} alerts</small></div>
       </article>
     `).join("");
@@ -3170,7 +3174,7 @@ function downloadReportFile(report, format) {
   let content;
   let type;
   if (format === "csv") {
-    const fields = ["person_id", "platform_display_name", "trips_total", "trips_completed", "ride_revenue_ngn", "hours_online", "current_status", "data_quality"];
+    const fields = ["person_id", "platform_display_name", "trips_total", "trips_completed", "net_earnings_ngn", "ride_revenue_ngn", "hours_online", "current_status", "data_quality"];
     const quote = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
     content = [fields.join(","), ...(report.rows || []).map((row) => fields.map((field) => quote(row[field])).join(","))].join("\n");
     type = "text/csv";
