@@ -2384,6 +2384,11 @@ export class OpsService {
       throw new BadRequestException("platform_account_id, platform_operator_id and operator_id are required.");
     }
     await this.getOperator(operatorId); // 404s if the operator doesn't exist
+    const account = await this.db.one<any>(
+      "SELECT platform_account_id, platform, integration_mode FROM ops_platform_accounts WHERE platform_account_id = $1 AND is_active = TRUE",
+      [platformAccountId]
+    );
+    if (!account) throw new BadRequestException("platform_account_id does not identify an active platform account.");
     // Ensure the mapping exists; an existing registration for this account is fine.
     try {
       await this.registerPlatform(operatorId, {
@@ -2392,6 +2397,42 @@ export class OpsService {
     } catch (error: unknown) {
       if (!(error instanceof ConflictException)) throw error;
     }
+
+    // File-mode sources (e.g. inDrive) do NOT retain a replayable daily record in
+    // the quarantine — only an identity stub ({ source, order_uuid }). The real
+    // revenue lives in the source's own order store (ops_indrive_orders) and is
+    // reconstructed by its operational ingest, which heals operator_id on the
+    // retained orders, rolls them up into daily records, and marks these
+    // quarantine rows resolved. Replaying the stub through ingestDailyRecords here
+    // rejects every row (no platform_operator_id, no earnings) yet used to clear
+    // the queue and report a false "replayed" count. So for a file-mode account we
+    // create the mapping and hand off to that ingest instead of replaying.
+    if (String(account.integration_mode || "api") === "file") {
+      const jobName = `${account.platform}-operational-ingest`;
+      const job = await this.db.one<any>(
+        "SELECT job_name FROM ops_scheduled_jobs WHERE job_name = $1 AND is_active = TRUE",
+        [jobName]
+      );
+      const pendingRow = await this.db.one<any>(
+        "SELECT COUNT(*)::int AS n FROM ops_unmatched_platform_records WHERE platform_account_id=$1 AND platform_operator_id=$2 AND status='pending'",
+        [platformAccountId, platformOperatorId]
+      );
+      let queuedRunId: string | null = null;
+      if (job) {
+        const run: any = await this.enqueueScheduledJob(jobName, {}, actorPersonId);
+        queuedRunId = String(run?.scheduled_job_run_id || "") || null;
+      }
+      await this.audit("unmatched_driver.resolved", "operator", operatorId, null,
+        { platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, mode: "file",
+          delegated_to: job ? jobName : null, queued_run_id: queuedRunId }, actorPersonId);
+      // replayed stays 0 here: the handed-off ingest does the backfill (and resolves
+      // the quarantine rows) asynchronously; pending reflects what it will clear.
+      return {
+        operator_id: operatorId, platform_account_id: platformAccountId, platform_operator_id: platformOperatorId,
+        replayed: 0, pending: pendingRow?.n ?? 0, delegated_to: job ? jobName : null, queued_run_id: queuedRunId, dates: []
+      };
+    }
+
     const rows = await this.db.many<any>(
       // record_date::text — PGlite returns DATE as a JS Date otherwise, which the
       // ingest's YYYY-MM-DD validation rejects.
@@ -2405,13 +2446,19 @@ export class OpsService {
       // PGlite returns JSONB as a string; real Postgres returns a parsed object.
       const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
       try {
-        await this.ingestDailyRecords(
+        const run: any = await this.ingestDailyRecords(
           { platform_account_id: platformAccountId, record_date: recordDate, source: "live", records: [payload] },
           actorPersonId
         );
-        dates.add(recordDate);
-        resolvedIds.push(row.unmatched_id);
-      } catch { /* leave this row pending if its replay fails; others still proceed */ }
+        // Only treat a row as resolved when the replay ACTUALLY upserted it. A
+        // record the ingest rejected (counted in records_rejected, not thrown)
+        // must stay pending — never silently cleared, which would lose the
+        // revenue and report a false success.
+        if (Number(run?.records_upserted || 0) > 0) {
+          dates.add(recordDate);
+          resolvedIds.push(row.unmatched_id);
+        }
+      } catch { /* leave this row pending if its replay throws; others still proceed */ }
     }
     if (resolvedIds.length) {
       const placeholders = resolvedIds.map((_, i) => `$${i + 3}`).join(",");
@@ -2422,8 +2469,8 @@ export class OpsService {
       );
     }
     await this.audit("unmatched_driver.resolved", "operator", operatorId, null,
-      { platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, dates: [...dates] }, actorPersonId);
-    return { operator_id: operatorId, platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, dates: [...dates] };
+      { platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, pending: rows.length - resolvedIds.length, dates: [...dates] }, actorPersonId);
+    return { operator_id: operatorId, platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, pending: rows.length - resolvedIds.length, dates: [...dates] };
   }
 
   /* ----------------------- batch platform mapping --------------------------- */
