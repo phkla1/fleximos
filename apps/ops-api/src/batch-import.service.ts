@@ -817,8 +817,23 @@ export class BatchImportService {
       const cols: Record<string, number> = {};
       for (const field of Object.keys(profile)) cols[field] = colOf(profile[field]);
       if (cols.platform_operator_id < 0 || cols.name < 0 || cols.phone < 0) {
-        const missing = ["platform_operator_id", "name", "phone"].filter((f) => cols[f] < 0);
-        throw new BadRequestException(`This report is missing required column(s): ${missing.join(", ")}. A platform report needs a driver id, a name and a phone.`);
+        const labels: Record<string, string> = { platform_operator_id: "driver id", name: "name", phone: "phone" };
+        const missing = ["platform_operator_id", "name", "phone"].filter((f) => cols[f] < 0).map((f) => labels[f]);
+        const platform = String(account.platform).toLowerCase();
+        // A missing driver-id usually means the wrong tab/export was uploaded, so
+        // name the right one for this platform; otherwise just state what's missing.
+        const sourceHint = cols.platform_operator_id < 0
+          ? (platform === "indrive"
+              ? " Upload inDrive's order_list_extract tab (it has driver_id) — not the Source/roster tab."
+              : platform === "bolt"
+              ? " Upload Bolt's Drivers Performance export (it has Driver identifier)."
+              : " Use the platform's driver export, which includes the driver-id column.")
+          : "";
+        throw new BadRequestException(
+          `This report has no ${missing.join(", ")} column${missing.length > 1 ? "s" : ""}. `
+          + `A platform report needs a driver id, a name and a phone.${sourceHint}`
+          + ` To map just one or two drivers instead, use Data health → "Unmapped platform drivers".`
+        );
       }
       records = parsed.rows.map((cells, i) => {
         const rec: any = { _row: parsed.firstDataRow + i };
