@@ -61,11 +61,15 @@ export class SchedulerService {
     // Speedaf headless export pull, hourly 24/7, so we own the delivery history
     // as system-of-record. Off unless configured.
     if (speedafConfigFromEnv() && minute === 0) add("speedaf-delivery-pull");
-    // inDrive fleet workbook (Google Sheet) refreshes nightly; pull once at 06:00
-    // WAT for the previous day. Off unless the service-account creds are configured,
-    // so an unconfigured server never queues a failing run. Re-reads the rolling
-    // window each run, so late sheet updates self-heal.
-    if (indriveConfigFromEnv() && hour === 6 && minute === 0) add("indrive-operational-ingest", previousDay);
+    // inDrive fleet workbook (Google Sheet). inDrive moved the workbook off a
+    // nightly refresh to roughly every 3-4 hours (Dec 2026), so we pull HOURLY
+    // like Bolt instead of once at 06:00 — intraday sheet updates now land within
+    // the hour rather than waiting for the next morning. The pull re-reads the
+    // whole rolling window and upserts idempotently on order_uuid (and the daily
+    // rollup is idempotent per operator/day), so repeated hourly runs are cheap
+    // and any late sheet update self-heals. Off unless the SA creds are set, so an
+    // unconfigured server never queues a failing run.
+    if (indriveConfigFromEnv() && minute === 0) add("indrive-operational-ingest");
     if (minute % 15 === 0 && hour >= 7 && hour <= 22) add("alert-watchdog");
     if (minute % 5 === 0) add("notification-dispatch");
     if (hour === 19 && minute === 15) add("daily-report-generate");
