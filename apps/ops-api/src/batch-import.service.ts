@@ -215,7 +215,11 @@ export class BatchImportService {
     });
     const body: any = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const detail = body?.message || body?.error || `status ${response.status}`;
+      // The identity service nests its message under `error` ({ error: { message } }).
+      // Read that first so callers get the real reason, not "[object Object]".
+      const detail = body?.error?.message || body?.message
+        || (typeof body?.error === "string" ? body.error : null)
+        || `status ${response.status}`;
       throw new Error(String(detail));
     }
     return body;
@@ -353,8 +357,14 @@ export class BatchImportService {
         let initialPin: string | undefined;
         const hasUser = users.some((u: any) => u.person_id === personId && u.status === "active");
         if (!hasUser) {
+          // An operator user needs its pay class (rider/driver); the identity
+          // service rejects the account without it. Mirror createOperator's
+          // default: explicit class wins, else driver→driver, else rider.
+          const userClass = rec.operator_class
+            ? String(rec.operator_class).toLowerCase()
+            : (operatorType === "driver" ? "driver" : "rider");
           const user = await this.foundationPost("/identity/v1/users", this.idemKey("user"), {
-            person_id: personId, roles: ["operator"], status: "active"
+            person_id: personId, roles: ["operator"], status: "active", operator_class: userClass
           });
           initialPin = user.initial_pin;
           users.push(user);
