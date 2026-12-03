@@ -59,8 +59,12 @@ el.dateFrom.value = today;
 el.dateTo.value = today;
 
 const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const money = (value) => `₦${Number(value || 0).toLocaleString()}`;
+// Naira only — this dashboard has no use for kobo, and Hourly Efficiency is a
+// derived ratio that would otherwise render with trailing decimals.
+const money = (value) => `₦${Math.round(Number(value || 0)).toLocaleString()}`;
 const percent = (value) => `${Math.round(Number(value || 0))}%`;
+// Where the unit-economics inputs (expected hours, labour cost, overhead) are set.
+const ECONOMICS_SOURCE = "Ops admin console → Targets & policy → Finance economics policy";
 const personName = (id) => state.people.find((item) => item.person_id === id)?.display_name || id || "Unassigned";
 const amoebaName = (id) => state.amoebas.find((item) => item.amoeba_id === id)?.name || id || "Unassigned";
 const liveStatus = (status) => !["offline", "not_seen_today"].includes(status);
@@ -384,15 +388,15 @@ function renderEconomics(totals, expectedLabourHours) {
   const cashOnHand = state.transactions
     .filter((item) => ["delivered_to_ops", "reconciled", "settled", "finance_approved"].includes(item.status))
     .reduce((sum, item) => sum + Number(item.amount_ngn ?? item.amount ?? 0), 0);
-  el.economicsAssumptions.textContent = `${expectedHoursPerOperator}h/operator · ${labour.mode} · ${money(dailyOverheadAssumption)} overhead`;
+  el.economicsAssumptions.textContent = `${expectedHoursPerOperator}h/operator · ${labour.mode} · ${money(dailyOverheadAssumption)} overhead — set in ${ECONOMICS_SOURCE}`;
   el.expectedLabourCost.textContent = money(expectedLabourCost);
   el.netContribution.textContent = money(contribution);
   el.dailyOverheads.textContent = money(dailyOverheadAssumption);
   el.breakevenVariance.textContent = money(breakeven);
   el.breakevenStatus.textContent = breakeven >= 0 ? "Above breakeven" : "Below breakeven";
   el.breakevenContext.textContent = labour.configured || dailyOverheadAssumption
-    ? `${money(totals.netEarnings)} Net Earnings less ${money(expectedLabourCost)} labour cost and ${money(dailyOverheadAssumption)} overhead — assumptions come from the active Finance economics policy.`
-    : "No Finance economics policy is active for this date. An admin sets labour costs, overheads and expected hours in the Ops admin console under Controls → Finance economics policy.";
+    ? `${money(totals.netEarnings)} Net Earnings less ${money(expectedLabourCost)} labour cost and ${money(dailyOverheadAssumption)} overhead — assumptions come from the active Finance economics policy, set in ${ECONOMICS_SOURCE}.`
+    : `No Finance economics policy is active for this date, so labour cost and overhead read as zero. An admin sets them in ${ECONOMICS_SOURCE}.`;
   el.cashOnHand.textContent = state.paymentsAvailable ? money(accountBalance || cashOnHand) : "Unavailable";
   el.cashOnHandNote.textContent = state.paymentsAvailable
     ? accountBalance
@@ -593,7 +597,7 @@ function render() {
     el.hourlyEfficiencyThreshold.textContent = `${money(delta)}/h ${aboveLabour ? "above" : "below"} ${money(labour.effectiveHourlyCost)}/h labour cost`;
   } else {
     el.hourlyEfficiencyCard.classList.add("metric-unconfigured");
-    el.hourlyEfficiencyThreshold.textContent = "Set labourCostPerHour to compare against minimum";
+    el.hourlyEfficiencyThreshold.textContent = `No labour cost set to compare against — an admin configures it in ${ECONOMICS_SOURCE}`;
   }
   el.utilisationMetric.textContent = percent(utilisation);
   el.utilisationNote.textContent = `${liveAssets} active / ${totalAvailableAssets} available assets`;
