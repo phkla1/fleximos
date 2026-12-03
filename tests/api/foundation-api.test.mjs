@@ -8,6 +8,13 @@ import { tmpdir } from "node:os";
 const port = 4410;
 const baseUrl = `http://127.0.0.1:${port}`;
 const token = "flexi-dev-service-token";
+// Seeded founder (Wole) — must track server.mjs seedDb, which now uses this
+// phone, not the old +2347033550173. The PIN is the SEED_DEMO bootstrap PIN.
+const ownerPhone = "+2348077999999";
+const ownerPin = "000000";
+// People now require a residential address (validatePersonInput); every person
+// POST below carries one so the create reaches the behaviour under test.
+const testAddress = "1 Test Rd, Lagos";
 const dbDir = path.join(tmpdir(), `fleximos-foundation-api-test-${Date.now()}`);
 
 let server;
@@ -37,6 +44,21 @@ async function request(path, options = {}) {
   return { response, body };
 }
 
+// The seed now occupies amoeba_island/amoeba_mainland with sites, and an amoeba
+// may belong to only one site. Site tests therefore mint their own amoeba(s) so
+// they never collide with seeded sites.
+let amoebaSeq = 0;
+async function freshAmoeba(label) {
+  amoebaSeq += 1;
+  const created = await request("/amoeba/v1/amoebas", {
+    method: "POST",
+    headers: { "Idempotency-Key": `site-test-amoeba-${label}-${amoebaSeq}` },
+    body: JSON.stringify({ name: `Site Test ${label} ${amoebaSeq}`, classification: "operating" })
+  });
+  assert.equal(created.response.status, 201, `fresh amoeba ${label}`);
+  return created.body.amoeba_id;
+}
+
 test.before(async () => {
   await startServer();
 });
@@ -55,7 +77,7 @@ test("returns a normalized identity profile for human sessions", async () => {
   const login = await fetch(`${baseUrl}/identity/v1/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phone_or_email: "+2347033550173", pin: "000000" })
+    body: JSON.stringify({ phone_or_email: ownerPhone, pin: ownerPin })
   });
   assert.equal(login.status, 200);
   const tokens = await login.json();
@@ -76,12 +98,12 @@ test("issues a PIN at creation, enforces it on login, locks out, and resets", as
   const person = await request("/identity/v1/people", {
     method: "POST",
     headers: { "Idempotency-Key": "pin-person-001" },
-    body: JSON.stringify({ display_name: "PIN Tester", phone: "+2347000000777" })
+    body: JSON.stringify({ display_name: "PIN Tester", legal_name: "PIN Tester", phone: "+2347000000777", nin: "77700000001", residential_address: testAddress })
   });
   const created = await request("/identity/v1/users", {
     method: "POST",
     headers: { "Idempotency-Key": "pin-user-001" },
-    body: JSON.stringify({ person_id: person.body.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.body.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   });
   assert.equal(created.response.status, 201);
   assert.match(String(created.body.initial_pin), /^\d{6}$/);
@@ -113,7 +135,7 @@ test("restricts user create/edit to admins, and the owner role to owners", async
   const mkUser = async (name, phone, roles, suffix) => {
     const person = await request("/identity/v1/people", {
       method: "POST", headers: { "Idempotency-Key": `og-person-${suffix}` },
-      body: JSON.stringify({ display_name: name, phone, residential_address: "1 Test Rd, Lagos" })
+      body: JSON.stringify({ display_name: name, phone, residential_address: testAddress })
     });
     const user = await request("/identity/v1/users", {
       method: "POST", headers: { "Idempotency-Key": `og-user-${suffix}` },
@@ -137,7 +159,7 @@ test("restricts user create/edit to admins, and the owner role to owners", async
   });
   const target = async (phone, key) => (await request("/identity/v1/people", {
     method: "POST", headers: { "Idempotency-Key": key },
-    body: JSON.stringify({ display_name: "OG Target", phone, residential_address: "1 Test Rd, Lagos" })
+    body: JSON.stringify({ display_name: "OG Target", phone, residential_address: testAddress })
   })).body.person_id;
 
   const admin = await mkUser("Owner Gate Admin", "+2347000000801", ["admin"], "admin");
@@ -146,7 +168,7 @@ test("restricts user create/edit to admins, and the owner role to owners", async
   const supervisor = await mkUser("Owner Gate Supervisor", "+2347000000802", ["supervisor"], "sup");
   const adminToken = await loginToken(admin.phone, admin.pin);
   const supervisorToken = await loginToken(supervisor.phone, supervisor.pin);
-  const ownerToken = await loginToken("+2348077999999", "000000"); // seeded owner (Wole)
+  const ownerToken = await loginToken(ownerPhone, ownerPin); // seeded owner (Wole)
   const t1 = await target("+2347000000811", "og-target-1");
   const t2 = await target("+2347000000812", "og-target-2");
   const t3 = await target("+2347000000813", "og-target-3");
@@ -184,7 +206,8 @@ test("creates, returns, and deactivates scoped role assignments", async () => {
     headers: { "Idempotency-Key": "test-role-person-001" },
     body: JSON.stringify({
       display_name: "Scoped Manager",
-      phone: "+2347000000011"
+      phone: "+2347000000011",
+      residential_address: testAddress
     })
   });
   const user = await request("/identity/v1/users", {
@@ -279,7 +302,8 @@ test("creates people idempotently", async () => {
   const headers = { "Idempotency-Key": "test-create-person-001" };
   const payload = {
     display_name: "Test Operator",
-    phone: "+2347000000000"
+    phone: "+2347000000000",
+    residential_address: testAddress
   };
 
   const first = await request("/identity/v1/people", {
@@ -302,7 +326,7 @@ test("stores, validates, and deduplicates the national ID number (NIN)", async (
   const created = await request("/identity/v1/people", {
     method: "POST",
     headers: { "Idempotency-Key": "test-person-nin-001" },
-    body: JSON.stringify({ display_name: "NIN Holder", phone: "+2347000000111", nin: "12345678901" })
+    body: JSON.stringify({ display_name: "NIN Holder", phone: "+2347000000111", nin: "12345678901", residential_address: testAddress })
   });
   assert.equal(created.response.status, 201);
   assert.equal(created.body.nin, "12345678901");
@@ -310,7 +334,7 @@ test("stores, validates, and deduplicates the national ID number (NIN)", async (
   const invalid = await request("/identity/v1/people", {
     method: "POST",
     headers: { "Idempotency-Key": "test-person-nin-002" },
-    body: JSON.stringify({ display_name: "Bad NIN", phone: "+2347000000112", nin: "12AB" })
+    body: JSON.stringify({ display_name: "Bad NIN", phone: "+2347000000112", nin: "12AB", residential_address: testAddress })
   });
   assert.equal(invalid.response.status, 400);
   assert.ok(invalid.body.error.details.some((item) => item.field === "nin"));
@@ -318,7 +342,7 @@ test("stores, validates, and deduplicates the national ID number (NIN)", async (
   const duplicate = await request("/identity/v1/people", {
     method: "POST",
     headers: { "Idempotency-Key": "test-person-nin-003" },
-    body: JSON.stringify({ display_name: "NIN Copycat", phone: "+2347000000113", nin: "12345678901" })
+    body: JSON.stringify({ display_name: "NIN Copycat", phone: "+2347000000113", nin: "12345678901", residential_address: testAddress })
   });
   assert.equal(duplicate.response.status, 409);
 
@@ -332,24 +356,25 @@ test("stores, validates, and deduplicates the national ID number (NIN)", async (
 });
 
 test("accepts everyday phone formats at login", async () => {
-  for (const identifier of ["0703 355 0173", "+234 703-355-0173", "07033550173"]) {
+  // All three normalize to the seeded owner phone (+2348077999999).
+  for (const identifier of ["0807 799 9999", "+234 807-799-9999", "08077999999"]) {
     const session = await request("/identity/v1/auth/login", {
       method: "POST",
-      body: JSON.stringify({ phone_or_email: identifier, pin: "000000" })
+      body: JSON.stringify({ phone_or_email: identifier, pin: ownerPin })
     });
     assert.equal(session.response.status, 200, `login should accept "${identifier}"`);
     assert.ok(session.body.access_token);
   }
   const rejected = await request("/identity/v1/auth/login", {
     method: "POST",
-    body: JSON.stringify({ phone_or_email: "0703 355 0173", pin: "999999" })
+    body: JSON.stringify({ phone_or_email: "0807 799 9999", pin: "999999" })
   });
   assert.equal(rejected.response.status, 401);
 });
 
 const loginOwner = () => fetch(`${baseUrl}/identity/v1/auth/login`, {
   method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ phone_or_email: "+2347033550173", pin: "000000" })
+  body: JSON.stringify({ phone_or_email: ownerPhone, pin: ownerPin })
 }).then((r) => r.json());
 const me = (accessToken) => fetch(`${baseUrl}/identity/v1/me`, { headers: { Authorization: `Bearer ${accessToken}` } });
 
@@ -399,12 +424,12 @@ test("a PIN reset revokes that user's live sessions", async () => {
   const phone = "+234700" + String(Date.now()).slice(-7);
   const person = await request("/identity/v1/people", {
     method: "POST", headers: { "Idempotency-Key": `sess-person-${Date.now()}` },
-    body: JSON.stringify({ display_name: "Session Test", phone })
+    body: JSON.stringify({ display_name: "Session Test", legal_name: "Session Test", phone, nin: "77700000013", residential_address: testAddress })
   });
   assert.equal(person.response.status, 201);
   const user = await request("/identity/v1/users", {
     method: "POST", headers: { "Idempotency-Key": `sess-user-${Date.now()}` },
-    body: JSON.stringify({ person_id: person.body.person_id, roles: ["operator"] })
+    body: JSON.stringify({ person_id: person.body.person_id, roles: ["operator"], operator_class: "rider" })
   });
   assert.equal(user.response.status, 201);
   const login = await fetch(`${baseUrl}/identity/v1/auth/login`, {
@@ -425,7 +450,8 @@ test("rejects duplicate person contact details", async () => {
     headers: { "Idempotency-Key": "test-duplicate-person-001" },
     body: JSON.stringify({
       display_name: "Duplicate Founder",
-      phone: "+2347033550173"
+      phone: ownerPhone,
+      residential_address: testAddress
     })
   });
 
@@ -449,11 +475,12 @@ test("assigns amoeba supervisor and records history", async () => {
 });
 
 test("creates and updates physical sites with history", async () => {
+  const amoebaId = await freshAmoeba("updates");
   const create = await request("/amoeba/v1/sites", {
     method: "POST",
     headers: { "Idempotency-Key": "test-create-site-001" },
     body: JSON.stringify({
-      amoeba_id: "amoeba_island",
+      amoeba_id: amoebaId,
       name: "QA Yard",
       gps_lat: 6.45,
       gps_lng: 3.48,
@@ -479,9 +506,9 @@ test("creates and updates physical sites with history", async () => {
   assert.equal(update.body.alert_radius_m, 900);
   assert.equal(update.body.status, "inactive");
 
-  const filtered = await request("/amoeba/v1/sites?amoeba_id=amoeba_island");
+  const filtered = await request(`/amoeba/v1/sites?amoeba_id=${amoebaId}`);
   assert.equal(filtered.response.status, 200);
-  assert.ok(filtered.body.data.every((site) => site.amoeba_id === "amoeba_island"));
+  assert.ok(filtered.body.data.every((site) => site.amoeba_id === amoebaId));
 
   const history = await request(`/amoeba/v1/sites/${create.body.site_id}/history`);
   assert.equal(history.response.status, 200);
@@ -502,41 +529,43 @@ test("amoeba supervisor persists via the row-edit PATCH path", async () => {
 });
 
 test("sites carry accommodation capacity and can be shared across amoebas", async () => {
+  const primaryId = await freshAmoeba("primary");
+  const sharedId = await freshAmoeba("shared");
   const create = await request("/amoeba/v1/sites", {
     method: "POST",
     headers: { "Idempotency-Key": "test-create-site-cap-001" },
-    body: JSON.stringify({ amoeba_id: "amoeba_island", name: "Shared Lodge", accommodation_capacity: 8 })
+    body: JSON.stringify({ amoeba_id: primaryId, name: "Shared Lodge", accommodation_capacity: 8 })
   });
   assert.equal(create.response.status, 201);
   assert.equal(create.body.accommodation_capacity, 8);
-  assert.deepEqual(create.body.amoeba_ids, ["amoeba_island"]);
+  assert.deepEqual(create.body.amoeba_ids, [primaryId]);
   const siteId = create.body.site_id;
 
   // Share it with a second amoeba (M:N).
   const link = await request(`/amoeba/v1/sites/${siteId}/amoebas`, {
     method: "POST",
     headers: { "Idempotency-Key": "test-link-site-001" },
-    body: JSON.stringify({ amoeba_id: "amoeba_mainland" })
+    body: JSON.stringify({ amoeba_id: sharedId })
   });
   assert.equal(link.response.status, 200);
-  assert.deepEqual([...link.body.amoeba_ids].sort(), ["amoeba_island", "amoeba_mainland"]);
+  assert.deepEqual([...link.body.amoeba_ids].sort(), [primaryId, sharedId].sort());
 
   // It now appears under the second amoeba's site list.
-  const mainland = await request("/amoeba/v1/sites?amoeba_id=amoeba_mainland");
-  assert.ok(mainland.body.data.some((s) => s.site_id === siteId));
+  const shared = await request(`/amoeba/v1/sites?amoeba_id=${sharedId}`);
+  assert.ok(shared.body.data.some((s) => s.site_id === siteId));
 
   // The primary amoeba can't be unlinked; a shared one can.
-  const primary = await request(`/amoeba/v1/sites/${siteId}/amoebas/amoeba_island`, {
+  const primary = await request(`/amoeba/v1/sites/${siteId}/amoebas/${primaryId}`, {
     method: "DELETE",
     headers: { "Idempotency-Key": "test-unlink-primary-001" }
   });
   assert.equal(primary.response.status, 409);
-  const unlink = await request(`/amoeba/v1/sites/${siteId}/amoebas/amoeba_mainland`, {
+  const unlink = await request(`/amoeba/v1/sites/${siteId}/amoebas/${sharedId}`, {
     method: "DELETE",
     headers: { "Idempotency-Key": "test-unlink-shared-001" }
   });
   assert.equal(unlink.response.status, 200);
-  assert.deepEqual(unlink.body.amoeba_ids, ["amoeba_island"]);
+  assert.deepEqual(unlink.body.amoeba_ids, [primaryId]);
 });
 
 test("creates service account token and authenticates with it", async () => {
