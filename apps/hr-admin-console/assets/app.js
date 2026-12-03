@@ -1,8 +1,11 @@
 const KNOWN_ROLES = ["owner", "admin", "manager", "finance", "supervisor", "operator"];
 
 const state = {
-  people: [], users: [], roleAssignments: [], amoebas: [], sites: [], serviceAccounts: [], hospitals: []
+  people: [], users: [], roleAssignments: [], amoebas: [], sites: [], serviceAccounts: [], hospitals: [], me: {}
 };
+// Only an owner may assign/remove the owner role (enforced server-side too); the
+// UI hides the Owner affordance from everyone else so there's no false option.
+const isOwner = () => (state.me?.roles || []).includes("owner");
 // Client-side view state for the HMO facilities directory.
 const hospitalView = { q: "", type: "", showInactive: false };
 // Which row (by id) is currently in edit mode, per section.
@@ -261,11 +264,11 @@ function renderUsers() {
     const id = u.user_id;
     if (editing.users === id) {
       const roles = roleDraft || u.roles || [];
-      const remaining = KNOWN_ROLES.filter((r) => !roles.includes(r));
+      const remaining = KNOWN_ROLES.filter((r) => !roles.includes(r) && (r !== "owner" || isOwner()));
       return `<tr data-row="users:${escapeHtml(id)}">
         <td><strong>${escapeHtml(personName(u.person_id))}</strong>${idChip(id)}</td>
         <td><div class="role-chip-list">
-          ${roles.map((r) => `<span class="role-chip">${escapeHtml(r)}<button type="button" data-remove-role="${escapeHtml(r)}" aria-label="Remove ${escapeHtml(r)}">×</button></span>`).join("") || '<span class="role-chip empty-chip">no roles</span>'}
+          ${roles.map((r) => { const removable = r !== "owner" || isOwner(); return `<span class="role-chip">${escapeHtml(r)}${removable ? `<button type="button" data-remove-role="${escapeHtml(r)}" aria-label="Remove ${escapeHtml(r)}">×</button>` : ""}</span>`; }).join("") || '<span class="role-chip empty-chip">no roles</span>'}
           </div>${remaining.length ? `<div class="role-add-row"><select data-role-pick>${remaining.map((r) => `<option value="${r}">${r}</option>`).join("")}</select><button type="button" class="ghost" data-add-role>Add</button></div>` : ""}</td>
         <td><select data-field="status">${statusOptions("user", u.status)}</select></td>
         <td>${contractStatusLabel(u)}</td>
@@ -428,6 +431,21 @@ function render() {
   renderSites();
   renderServiceAccounts();
   renderTemplates();
+  applyOwnerGate();
+}
+
+// Hide the Owner checkbox on the create-user form from non-owners so the form
+// matches the rule (the server rejects it regardless). Owners see it as before.
+function applyOwnerGate() {
+  const ownerBox = els.userForm?.querySelector('input[name="roles"][value="owner"]');
+  const label = ownerBox?.closest("label");
+  if (!label) return;
+  if (isOwner()) {
+    label.style.display = "";
+  } else {
+    if (ownerBox.checked) ownerBox.checked = false;
+    label.style.display = "none";
+  }
 }
 
 // Note: "Operator approver" (operator:approve) is a static option in the Access
@@ -455,15 +473,17 @@ async function refresh() {
   setConnection(null, "Connecting…");
   setNotice("Loading…");
   try {
-    const [people, users, roleAssignments, amoebas, sites, serviceAccounts, contractStatuses, templates] = await Promise.all([
+    const [people, users, roleAssignments, amoebas, sites, serviceAccounts, contractStatuses, templates, me] = await Promise.all([
       api("/identity/v1/people"), api("/identity/v1/users"), api("/identity/v1/role-assignments"),
       api("/amoeba/v1/amoebas"), api("/amoeba/v1/sites"), api("/identity/v1/service-accounts"),
       opsApi("/ops/v1/contract-statuses").catch(() => ({ data: [] })),
-      opsApi("/ops/v1/contract-templates").catch(() => ({ data: [] }))
+      opsApi("/ops/v1/contract-templates").catch(() => ({ data: [] })),
+      api("/identity/v1/me").catch(() => ({}))
     ]);
     state.people = people.data; state.users = users.data; state.roleAssignments = roleAssignments.data;
     state.amoebas = amoebas.data; state.sites = sites.data; state.serviceAccounts = serviceAccounts.data;
     state.contractStatuses = contractStatuses.data || []; state.templates = templates.data || [];
+    state.me = me || {};
     render();
     setConnection(true, "Connected");
     setNotice("Connected to Identity / Organisation API.");

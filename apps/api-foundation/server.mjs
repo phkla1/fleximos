@@ -986,11 +986,20 @@ async function handleIdentity(req, res, parts) {
   if (resource === "users" && !id && req.method === "GET") return json(res, 200, page((await many("SELECT * FROM users ORDER BY created_at ASC")).map(publicUser)));
 
   if (resource === "users" && !id && req.method === "POST") {
+    // Creating a login is a system-admin (owner/admin/service) action. Without
+    // this, any authenticated session could POST here and mint accounts/roles —
+    // the HR console merely hides the form, which is not a real control.
+    if (!assertSystemAdmin(auth, res)) return;
     const key = await assertIdempotency(req, res);
     if (!key) return;
     const cached = await idempotentResponse(key);
     if (cached) return json(res, cached.status, cached.body);
     const body = await readBody(req);
+    // Owner is the root-of-trust that gates operator:approve, so only an owner
+    // may mint another owner — HR admins cannot escalate a new account to owner.
+    if (Array.isArray(body.roles) && body.roles.includes("owner") && !isOwnerActor(auth)) {
+      return error(res, 403, "forbidden", "Only an owner can assign the owner role.");
+    }
     if (!(await one("SELECT person_id FROM people WHERE person_id = $1", [body.person_id]))) {
       return error(res, 400, "validation_failed", "person_id must reference an existing person.");
     }
@@ -1091,6 +1100,9 @@ async function handleIdentity(req, res, parts) {
   }
 
   if (resource === "users" && id && !action && req.method === "PATCH") {
+    // Editing a login (roles/status) is a system-admin action — same reasoning
+    // as create: don't rely on the UI being hidden from non-admins.
+    if (!assertSystemAdmin(auth, res)) return;
     const key = await assertIdempotency(req, res);
     if (!key) return;
     const cached = await idempotentResponse(key);
@@ -1098,6 +1110,16 @@ async function handleIdentity(req, res, parts) {
     const body = await readBody(req);
     const user = await one("SELECT * FROM users WHERE user_id = $1", [id]);
     if (!user) return error(res, 404, "not_found", "User not found.");
+    // Only an owner may add OR remove the owner role. A non-owner editing an
+    // account (e.g. a status toggle) sends the existing roles back unchanged,
+    // so we gate only on the owner bit actually flipping — not on its presence.
+    if (Array.isArray(body.roles)) {
+      const wantsOwner = body.roles.includes("owner");
+      const hadOwner = Array.isArray(user.roles) && user.roles.includes("owner");
+      if (wantsOwner !== hadOwner && !isOwnerActor(auth)) {
+        return error(res, 403, "forbidden", "Only an owner can grant or remove the owner role.");
+      }
+    }
     if (body.status && !allowedUserStatuses.has(body.status)) {
       return error(res, 400, "validation_failed", "User status is invalid.", [{ field: "status", reason: "invalid_status" }]);
     }

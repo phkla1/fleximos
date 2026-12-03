@@ -109,6 +109,75 @@ test("issues a PIN at creation, enforces it on login, locks out, and resets", as
   assert.equal((await login(reset.body.pin)).status, 200, "the new PIN works and the lock is cleared");
 });
 
+test("restricts user create/edit to admins, and the owner role to owners", async () => {
+  const mkUser = async (name, phone, roles, suffix) => {
+    const person = await request("/identity/v1/people", {
+      method: "POST", headers: { "Idempotency-Key": `og-person-${suffix}` },
+      body: JSON.stringify({ display_name: name, phone, residential_address: "1 Test Rd, Lagos" })
+    });
+    const user = await request("/identity/v1/users", {
+      method: "POST", headers: { "Idempotency-Key": `og-user-${suffix}` },
+      body: JSON.stringify({ person_id: person.body.person_id, roles, status: "active" })
+    });
+    assert.equal(user.response.status, 201);
+    return { person_id: person.body.person_id, user_id: user.body.user_id, pin: user.body.initial_pin, phone };
+  };
+  const loginToken = async (phone, pin) => {
+    const res = await fetch(`${baseUrl}/identity/v1/auth/login`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone_or_email: phone, pin })
+    });
+    assert.equal(res.status, 200, `login for ${phone}`);
+    return (await res.json()).access_token;
+  };
+  const postUser = (bearer, personId, roles, key) => fetch(`${baseUrl}/identity/v1/users`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify({ person_id: personId, roles, status: "active" })
+  });
+  const target = async (phone, key) => (await request("/identity/v1/people", {
+    method: "POST", headers: { "Idempotency-Key": key },
+    body: JSON.stringify({ display_name: "OG Target", phone, residential_address: "1 Test Rd, Lagos" })
+  })).body.person_id;
+
+  const admin = await mkUser("Owner Gate Admin", "+2347000000801", ["admin"], "admin");
+  // A non-admin actor for guard B: a supervisor (not an operator, whose creation
+  // would trip the operator-completeness gate — irrelevant to this test).
+  const supervisor = await mkUser("Owner Gate Supervisor", "+2347000000802", ["supervisor"], "sup");
+  const adminToken = await loginToken(admin.phone, admin.pin);
+  const supervisorToken = await loginToken(supervisor.phone, supervisor.pin);
+  const ownerToken = await loginToken("+2348077999999", "000000"); // seeded owner (Wole)
+  const t1 = await target("+2347000000811", "og-target-1");
+  const t2 = await target("+2347000000812", "og-target-2");
+  const t3 = await target("+2347000000813", "og-target-3");
+
+  // Guard B: a non-admin (supervisor) session cannot create users at all.
+  assert.equal((await postUser(supervisorToken, t1, ["supervisor"], "og-by-nonadmin")).status, 403,
+    "a non-admin cannot create users");
+
+  // Guard A: an admin cannot mint an owner, but can create ordinary users.
+  assert.equal((await postUser(adminToken, t1, ["owner"], "og-admin-makes-owner")).status, 403,
+    "an admin cannot assign the owner role");
+  assert.equal((await postUser(adminToken, t1, ["supervisor"], "og-admin-makes-sup")).status, 201,
+    "an admin can assign non-owner roles");
+
+  // An owner can mint another owner.
+  assert.equal((await postUser(ownerToken, t2, ["owner", "admin"], "og-owner-makes-owner")).status, 201,
+    "an owner can assign the owner role");
+
+  // PATCH: an admin cannot promote an existing user to owner; an owner can.
+  const base = await postUser(adminToken, t3, ["supervisor"], "og-patch-base");
+  assert.equal(base.status, 201);
+  const baseUserId = (await base.json()).user_id;
+  const patch = (bearer, key) => fetch(`${baseUrl}/identity/v1/users/${baseUserId}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify({ roles: ["supervisor", "owner"], status: "active" })
+  });
+  assert.equal((await patch(adminToken, "og-admin-promote")).status, 403, "an admin cannot promote to owner");
+  assert.equal((await patch(ownerToken, "og-owner-promote")).status, 200, "an owner can promote to owner");
+});
+
 test("creates, returns, and deactivates scoped role assignments", async () => {
   const person = await request("/identity/v1/people", {
     method: "POST",
