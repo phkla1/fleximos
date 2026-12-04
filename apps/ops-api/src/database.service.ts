@@ -1256,6 +1256,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS rejected_by TEXT;
       ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
       ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+      -- Test/non-production operator rows (e.g. a staff member given an operator
+      -- role to exercise the operator PWA). They stay fully functional for the
+      -- PWA, but are excluded from every analytics aggregate and denominator so
+      -- they never distort Net Earnings, utilisation or "missing operators".
+      ALTER TABLE ops_operators ADD COLUMN IF NOT EXISTS is_test BOOLEAN NOT NULL DEFAULT FALSE;
 
       -- Grandfather the live workforce: anyone currently active is treated as already
       -- contracted (no retroactive acceptance). Legacy non-active rows stay NULL

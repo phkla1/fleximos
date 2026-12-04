@@ -888,6 +888,36 @@ export class DeliveriesService {
     return totals;
   }
 
+  // Per-operator contract/allocated/delivered rollup over a range — the operator
+  // analogue of amoebaDeliveryTotals, so analytics can fold delivery earnings into
+  // each operator's Net Earnings (allocated) and surface the company margin
+  // (contract − allocated). Keyed off the same allocated-price model as P&L, so
+  // the two surfaces reconcile. Only operators attributed on an assignment appear.
+  async operatorDeliveryTotals(periodStart: string, periodEnd: string) {
+    const rows = await this.db.many<any>(
+      `SELECT a.operator_id, b.batch_date, c.contract_price_ngn,
+        SUM(a.delivered_count) AS delivered_count
+       FROM ops_delivery_assignments a
+       JOIN ops_delivery_batches b ON b.batch_id = a.batch_id
+       JOIN ops_delivery_customers c ON c.delivery_customer_id = b.delivery_customer_id
+       WHERE b.batch_date BETWEEN $1 AND $2 AND a.operator_id IS NOT NULL
+       GROUP BY a.operator_id, b.batch_date, c.contract_price_ngn`,
+      [periodStart, periodEnd]
+    );
+    const totals = new Map<string, { operator_id: string; contract: number; allocated: number; delivered: number }>();
+    for (const row of rows) {
+      const date = this.dayKey(row.batch_date);
+      const allocated = await this.allocatedPriceFor(date);
+      const delivered = Number(row.delivered_count);
+      const entry = totals.get(row.operator_id) || { operator_id: row.operator_id, contract: 0, allocated: 0, delivered: 0 };
+      entry.contract += delivered * Number(row.contract_price_ngn);
+      entry.allocated += delivered * allocated;
+      entry.delivered += delivered;
+      totals.set(row.operator_id, entry);
+    }
+    return [...totals.values()];
+  }
+
   async deliverySummary(filters: { date_from?: string; date_to?: string }, scope: OpsDataScope = {}) {
     const batches = await this.listBatches(filters, scope);
     const summary = batches.reduce(

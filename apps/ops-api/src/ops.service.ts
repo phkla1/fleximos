@@ -983,7 +983,7 @@ export class OpsService {
   ) {
     const { from, to } = this.dateRange(filters);
     const params: unknown[] = [from, to];
-    const clauses = ["o.operator_status = 'active'"];
+    const clauses = ["o.operator_status = 'active'", "o.is_test = false"];
     if (filters.operator_id) {
       params.push(filters.operator_id);
       clauses.push(`o.operator_id = $${params.length}`);
@@ -2829,6 +2829,8 @@ export class OpsService {
       params.push(filters.amoeba_id);
       clauses.push(`o.amoeba_id = $${params.length}`);
     }
+    // Test/non-production operators never count toward analytics.
+    clauses.push("o.is_test = false");
     this.addScope(clauses, params, scope);
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     return this.db.many(
@@ -2917,7 +2919,8 @@ export class OpsService {
     await this.syncOperatorSupervisors();
     const { from, to, days } = this.dateRange(filters);
     const params: unknown[] = [from, to];
-    const clauses = ["o.operator_status = 'active'"];
+    // Test/non-production operators never count toward the board or its denominators.
+    const clauses = ["o.operator_status = 'active'", "o.is_test = false"];
     if (filters.amoeba_id) {
       params.push(filters.amoeba_id);
       clauses.push(`o.amoeba_id = $${params.length}`);

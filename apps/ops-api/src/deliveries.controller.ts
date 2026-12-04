@@ -391,6 +391,42 @@ export class DeliveriesController {
     };
   }
 
+  @ApiTags("Deliveries")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Per-operator delivery earnings (allocated into Net Earnings; contract/margin for oversight) over a range" })
+  @Get("ops/v1/delivery-earnings")
+  async deliveryEarnings(
+    @Req() req: Request,
+    @Query("date_from") dateFrom?: string,
+    @Query("date_to") dateTo?: string
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSupervisor(actor);
+    const { from, to } = this.ops.dateRange({ date_from: dateFrom, date_to: dateTo });
+    const rows = await this.deliveries.operatorDeliveryTotals(from, to);
+    // Allocated (operator take-home) is visible to everyone who can read the board;
+    // contract and the company margin are oversight-only, stripped otherwise.
+    const canSeeContract = this.canSeeContract(actor);
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const data = rows.map((r) => ({
+      operator_id: r.operator_id,
+      delivered: r.delivered,
+      allocated_ngn: round(r.allocated),
+      contract_ngn: canSeeContract ? round(r.contract) : null,
+      margin_ngn: canSeeContract ? round(r.contract - r.allocated) : null
+    }));
+    const totals = data.reduce(
+      (t, r) => ({
+        delivered: t.delivered + r.delivered,
+        allocated_ngn: round(t.allocated_ngn + r.allocated_ngn),
+        contract_ngn: canSeeContract ? round((t.contract_ngn || 0) + (r.contract_ngn || 0)) : null,
+        margin_ngn: canSeeContract ? round((t.margin_ngn || 0) + (r.margin_ngn || 0)) : null
+      }),
+      { delivered: 0, allocated_ngn: 0, contract_ngn: canSeeContract ? 0 : null, margin_ngn: canSeeContract ? 0 : null }
+    );
+    return { data, totals, date_from: from, date_to: to };
+  }
+
   /* ---------- stops + confirmation ---------- */
 
   @ApiTags("Deliveries")

@@ -12,6 +12,8 @@ const state = {
   economicsPolicies: [],
   alerts: [],
   cashStatus: [],
+  deliveryByOperator: new Map(),
+  deliveryTotals: { allocated_ngn: 0, contract_ngn: 0, margin_ngn: 0, delivered: 0 },
   reservedAccounts: [],
   transactions: [],
   paymentsAvailable: false,
@@ -32,7 +34,7 @@ const ids = [
   "bikeNetEarnings", "tripTotal", "dataQuality", "attentionContext", "attentionList",
   "vehicleMixChart", "dataQualityImpactChart", "trendLegend", "trendChart", "economicsAssumptions", "breakevenStatus",
   "breakevenContext", "expectedLabourCost", "netContribution", "dailyOverheads",
-  "breakevenVariance", "cashOnHandNote", "cashOnHand", "upcomingPayments", "platformMixChart",
+  "breakevenVariance", "cashOnHandNote", "cashOnHand", "upcomingPayments", "deliveryMargin", "platformMixChart",
   "amoebaComparisonChart", "updatedLabel", "amoebaPortfolio", "operatorSignals",
   "operatorLeaderboard", "leakageSummaryChart", "leakageList", "exportAnalyticsCsv", "detailDialog", "detailTitle", "detailSummary", "detailBody"
 ];
@@ -69,6 +71,10 @@ const personName = (id) => state.people.find((item) => item.person_id === id)?.d
 const amoebaName = (id) => state.amoebas.find((item) => item.amoeba_id === id)?.name || id || "Unassigned";
 const liveStatus = (status) => !["offline", "not_seen_today"].includes(status);
 const netEarningsOf = (row) => Number(row.net_earnings_ngn ?? row.ride_revenue_ngn ?? 0);
+// Delivery earnings for an operator over the selected range (allocated = operator
+// take-home, folded into Net Earnings; margin = company spread, oversight-only).
+const deliveryOf = (operatorId) => state.deliveryByOperator.get(operatorId)
+  || { allocated_ngn: 0, contract_ngn: 0, margin_ngn: 0, delivered: 0 };
 const dateKey = (value) => String(value || "").slice(0, 10);
 
 function csvValue(value) {
@@ -365,11 +371,16 @@ function renderDataQualityImpact(summary) {
 }
 
 function renderPlatformMix() {
-  const platformTotals = [...state.performance.reduce((map, row) => {
+  const map = state.performance.reduce((acc, row) => {
     const label = row.platform_display_name || row.platform || "Unknown platform";
-    map.set(label, (map.get(label) || 0) + netEarningsOf(row));
-    return map;
-  }, new Map()).entries()]
+    acc.set(label, (acc.get(label) || 0) + netEarningsOf(row));
+    return acc;
+  }, new Map());
+  // Deliveries are a revenue source alongside the ride platforms (operator-facing
+  // allocated value). One line for all delivery customers.
+  const deliveryAllocated = Number(state.deliveryTotals?.allocated_ngn || 0);
+  if (deliveryAllocated > 0) map.set("Deliveries", (map.get("Deliveries") || 0) + deliveryAllocated);
+  const platformTotals = [...map.entries()]
     .map(([label, value]) => ({ label, value }))
     .sort((a, b) => b.value - a.value);
   const total = platformTotals.reduce((sum, item) => sum + item.value, 0);
@@ -406,6 +417,12 @@ function renderEconomics(totals, expectedLabourHours) {
   el.upcomingPayments.textContent = query.get("upcomingPaymentsNg")
     ? money(Number(query.get("upcomingPaymentsNg")))
     : "Not configured";
+  // Company margin on deliveries = contract (billed to customer) − allocated
+  // (paid to operators). Oversight-only; null when the viewer can't see contract.
+  const deliveryMargin = state.deliveryTotals?.margin_ngn;
+  el.deliveryMargin.textContent = (deliveryMargin === null || deliveryMargin === undefined)
+    ? "—"
+    : `${money(deliveryMargin)} on ${Number(state.deliveryTotals?.delivered || 0).toLocaleString()} delivered`;
   renderPlatformMix();
 }
 
@@ -497,13 +514,22 @@ function performanceSummaryByOperator(rows) {
 function boardRowsForSelectedPeriod(performanceByOperator) {
   return state.board.map((row) => {
     const summary = performanceByOperator.get(row.operator_id);
-    if (!summary) return row;
+    const deliv = deliveryOf(row.operator_id);
+    const rideNet = summary ? summary.netEarnings : Number(row.net_earnings_ngn || 0);
+    const rideTrips = summary ? summary.tripsCompleted : Number(row.trips_completed || 0);
+    // A delivery-only operator has no ride record, so the board flags them
+    // not_seen_today; delivery activity proves they worked — count them live.
+    const status = (row.current_status === "not_seen_today" && Number(deliv.delivered) > 0)
+      ? "active_delivery" : row.current_status;
     return {
       ...row,
-      net_earnings_ngn: summary.netEarnings,
-      expected_revenue_ngn: summary.expected || row.expected_revenue_ngn,
-      trips_completed: summary.tripsCompleted,
-      hours_online: summary.hoursOnline
+      net_earnings_ngn: rideNet + Number(deliv.allocated_ngn || 0),
+      expected_revenue_ngn: (summary && summary.expected) || row.expected_revenue_ngn,
+      trips_completed: rideTrips + Number(deliv.delivered || 0),
+      hours_online: summary ? summary.hoursOnline : Number(row.hours_online || 0),
+      delivery_allocated_ngn: Number(deliv.allocated_ngn || 0),
+      delivery_delivered: Number(deliv.delivered || 0),
+      current_status: status
     };
   });
 }
@@ -557,16 +583,27 @@ function render() {
   syncOperatorSortButtons();
   const periodRows = state.performance.length ? state.performance : state.board;
   const totals = totalsFrom(periodRows);
+  // Fold delivery earnings (allocated = operator take-home) into the headline so
+  // Net Earnings spans EVERY revenue source — ride platforms (Bolt, inDrive, Uber)
+  // plus every delivery customer (Speedaf, …) — not just rides. Delivered packages
+  // join the trips/deliveries count.
+  totals.netEarnings += Number(state.deliveryTotals?.allocated_ngn || 0);
+  totals.trips += Number(state.deliveryTotals?.delivered || 0);
   // Performance records carry no expected_revenue_ngn; the team board does
   // (scaled to the selected range), so pace targets always come from it.
   const boardExpected = state.board.reduce((sum, row) => sum + Number(row.expected_revenue_ngn || 0), 0);
   if (boardExpected > 0) totals.expected = boardExpected;
   const priorTotals = totalsFrom(state.priorPerformance);
   const priorWeekTotals = totalsFrom(state.priorWeekPerformance);
-  const liveAssets = state.board.filter((item) => liveStatus(item.current_status)).length;
-  const totalAvailableAssets = state.board.length;
-  const utilisation = totalAvailableAssets ? liveAssets / totalAvailableAssets * 100 : 0;
   const selectedPeriodDays = Math.max(1, state.selectedDates.length || 1);
+  // Reclassified board for the selected period: delivery earnings folded in and
+  // delivery-only operators marked active, so utilisation and "missing operators"
+  // reflect activity on every platform, not just ride records.
+  const performanceByOperator = performanceSummaryByOperator(periodRows);
+  const periodBoardRows = boardRowsForSelectedPeriod(performanceByOperator);
+  const liveAssets = periodBoardRows.filter((item) => liveStatus(item.current_status)).length;
+  const totalAvailableAssets = periodBoardRows.length;
+  const utilisation = totalAvailableAssets ? liveAssets / totalAvailableAssets * 100 : 0;
   const expectedLabourHours = totalAvailableAssets * expectedHoursPerOperator * selectedPeriodDays;
   const hourlyEfficiency = expectedLabourHours ? totals.netEarnings / expectedLabourHours : 0;
   const labour = labourModel(totals.netEarnings, expectedLabourHours);
@@ -581,8 +618,8 @@ function render() {
   const groupedAlertTypes = new Set(openAlerts.map((item) => item.alert_type));
   const staleRows = state.performance.filter((row) => ["stale", "missing", "derived", "estimated"].includes(row.data_quality));
   const qualitySummary = dataQualitySummary();
-  const missingOperators = state.board.filter((row) => row.current_status === "not_seen_today");
-  const offlineOperators = state.board.filter((row) => row.current_status === "offline");
+  const missingOperators = periodBoardRows.filter((row) => row.current_status === "not_seen_today");
+  const offlineOperators = periodBoardRows.filter((row) => row.current_status === "offline");
 
   el.netEarningsTotal.textContent = money(totals.netEarnings);
   el.netEarningsGrowth.textContent = comparisonText(totals.netEarnings, priorTotals.netEarnings, state.periodMode === "day" ? "previous available day" : "previous period");
@@ -630,8 +667,6 @@ function render() {
   el.attentionContext.textContent = attention.some((item) => item[2]) ? "Grouped issues are ready for drilldown below." : "No grouped attention items are currently visible.";
   el.attentionList.innerHTML = attention.map(([id, label, count, kind]) => `<button type="button" class="checklist-action" data-detail-type="attention" data-detail-id="${escapeHtml(id)}"><span>${escapeHtml(label)}</span><strong class="${kind}">${count}</strong></button>`).join("");
 
-  const performanceByOperator = performanceSummaryByOperator(periodRows);
-  const periodBoardRows = boardRowsForSelectedPeriod(performanceByOperator);
   const amoebas = groupByAmoeba(periodBoardRows).map((team) => {
     const teamTotals = totalsFrom(team.rows);
     const active = team.rows.filter((item) => liveStatus(item.current_status)).length;
@@ -1160,13 +1195,17 @@ async function refresh() {
   const priorDate = dates.find((date) => date < operatingDate);
   const priorWeekDate = addDays(operatingDate, -7);
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
-  const [board, dailyPerformance, priorDayPerformance, sameWeekdayPerformance, alerts, cashStatus] = await Promise.all([
+  const emptyDelivery = { data: [], totals: { allocated_ngn: 0, contract_ngn: 0, margin_ngn: 0, delivered: 0 } };
+  const [board, dailyPerformance, priorDayPerformance, sameWeekdayPerformance, alerts, cashStatus, deliveryEarnings] = await Promise.all([
     ops(`/ops/v1/team-board?${range}`),
     ops(`/ops/v1/daily-performance?${range}`),
     singleDay && priorDate ? ops(`/ops/v1/daily-performance?record_date=${priorDate}`) : Promise.resolve({ data: [] }),
     singleDay && dates.includes(priorWeekDate) ? ops(`/ops/v1/daily-performance?record_date=${priorWeekDate}`) : Promise.resolve({ data: [] }),
     ops(`/ops/v1/alerts?${range}`),
-    ops(`/ops/v1/cash/status?${range}`)
+    ops(`/ops/v1/cash/status?${range}`),
+    // Delivery earnings (Speedaf and any other delivery customer) fold into Net
+    // Earnings; tolerate the endpoint being unavailable so the console still loads.
+    ops(`/ops/v1/delivery-earnings?${range}`).catch(() => emptyDelivery)
   ]);
   let paymentState = { reservedAccounts: [], transactions: [], paymentsAvailable: false };
   try {
@@ -1192,6 +1231,8 @@ async function refresh() {
     priorWeekPerformance: singleDay ? sameWeekdayPerformance.data : rowsForDates(allPerformance.data, priorPeriodDates),
     alerts: alerts.data,
     cashStatus: cashStatus.data,
+    deliveryByOperator: new Map((deliveryEarnings.data || []).map((row) => [row.operator_id, row])),
+    deliveryTotals: deliveryEarnings.totals || emptyDelivery.totals,
     reservedAccounts: paymentState.reservedAccounts,
     transactions: paymentState.transactions,
     paymentsAvailable: paymentState.paymentsAvailable,
