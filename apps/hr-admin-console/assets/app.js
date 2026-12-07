@@ -525,7 +525,7 @@ async function refresh() {
   setConnection(null, "Connecting…");
   setNotice("Loading…");
   try {
-    const [people, users, roleAssignments, amoebas, sites, serviceAccounts, contractStatuses, templates, guarantors, me] = await Promise.all([
+    const [people, users, roleAssignments, amoebas, sites, serviceAccounts, contractStatuses, templates, guarantors, operators, me] = await Promise.all([
       api("/identity/v1/people"), api("/identity/v1/users"), api("/identity/v1/role-assignments"),
       api("/amoeba/v1/amoebas"), api("/amoeba/v1/sites"), api("/identity/v1/service-accounts"),
       opsApi("/ops/v1/contract-statuses").catch(() => ({ data: [] })),
