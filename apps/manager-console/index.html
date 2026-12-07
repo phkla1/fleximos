@@ -7,6 +7,31 @@
     <title>Fleximotion Manager Console</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
     <link rel="stylesheet" href="../role-console-assets/styles.css" />
+    <style>
+      /* Manager-console-only sticky date-range bar. Scoped to .range-bar so the
+         shared role-console stylesheet (analytics + finance) is untouched. */
+      .range-bar {
+        position: sticky;
+        top: 106px;
+        z-index: 14;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        padding: 9px clamp(16px, 4vw, 54px);
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 255, 255, .92);
+        backdrop-filter: blur(9px);
+      }
+      .range-bar .range-custom { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+      .range-bar .range-custom[hidden] { display: none; }
+      .range-bar .range-custom label { display: grid; gap: 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+      .range-bar .range-label { margin-left: auto; font-size: 13px; font-weight: 750; color: var(--ink); }
+      @media (max-width: 580px) {
+        .range-bar { position: static; top: auto; }
+        .range-bar .range-label { margin-left: 0; width: 100%; }
+      }
+    </style>
   </head>
   <body>
     <header class="app-header">
@@ -22,10 +47,23 @@
       <a href="#reports">Daily reports</a>
       <a href="#bonus">Bonus &amp; onboarding</a>
     </nav>
+    <div class="range-bar" id="rangeBar">
+      <div class="range-presets segmented-actions" role="group" aria-label="Date range">
+        <button type="button" data-range="today">Today</button>
+        <button type="button" data-range="7d">7 days</button>
+        <button type="button" data-range="month">This month</button>
+        <button type="button" data-range="custom">Custom</button>
+      </div>
+      <div class="range-custom" id="rangeCustom" hidden>
+        <label>From<input id="dateFrom" type="date" /></label>
+        <label>To<input id="dateTo" type="date" /></label>
+      </div>
+      <button id="refreshButton" type="button">Refresh</button>
+      <span class="range-label" id="rangeLabel"></span>
+    </div>
     <main>
       <section id="portfolio" class="overview-band">
         <div><p class="eyebrow">Scoped management view</p><h1>Operations across your amoebas</h1><p class="subtle">Visibility follows the active Manager assignments on your identity profile.</p></div>
-        <div class="overview-actions"><label>From<input id="dateFrom" type="date" /></label><label>To<input id="dateTo" type="date" /></label><button id="refreshButton" type="button">Refresh</button></div>
       </section>
       <section class="metrics" aria-label="Manager summary">
         <a href="#leaderboard" title="Open the operator leaderboard"><span>Active operators</span><strong id="activeCount">0</strong><small id="liveContext"></small></a>

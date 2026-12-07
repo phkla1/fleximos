@@ -905,8 +905,53 @@ document.getElementById("leaderboardSort").addEventListener("click", async (even
   }
 });
 
+// Sticky date-range bar (manager console only): presets + custom range.
+// el.dateFrom / el.dateTo remain the single source of truth read by refresh().
+const rangeBar = document.getElementById("rangeBar");
+const rangeCustom = document.getElementById("rangeCustom");
+const rangeLabelEl = document.getElementById("rangeLabel");
+const isoAddDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const monthStartIso = (iso) => `${iso.slice(0, 8)}01`;
+
+function updateRangeLabel() {
+  if (!rangeLabelEl) return;
+  const fmt = (iso) => iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "—";
+  const from = el.dateFrom.value, to = el.dateTo.value;
+  rangeLabelEl.textContent = from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
+}
+
+function highlightPreset(name) {
+  rangeBar?.querySelectorAll(".range-presets button").forEach((b) => b.classList.toggle("active", b.dataset.range === name));
+  if (rangeCustom) rangeCustom.hidden = name !== "custom";
+}
+
+// Which preset (if any) the current From/To matches — used after a load that may snap the range.
+function detectPreset() {
+  const today = lagosToday(), from = el.dateFrom.value, to = el.dateTo.value;
+  if (from === today && to === today) return "today";
+  if (from === isoAddDays(today, -6) && to === today) return "7d";
+  if (from === monthStartIso(today) && to === today) return "month";
+  return "custom";
+}
+
+function syncRangeUI() { highlightPreset(detectPreset()); updateRangeLabel(); }
+
+rangeBar?.addEventListener("click", async (event) => {
+  const btn = event.target.closest(".range-presets button");
+  if (!btn) return;
+  const name = btn.dataset.range;
+  if (name === "custom") { highlightPreset("custom"); return; }
+  const today = lagosToday();
+  if (name === "today") { el.dateFrom.value = today; el.dateTo.value = today; }
+  else if (name === "7d") { el.dateFrom.value = isoAddDays(today, -6); el.dateTo.value = today; }
+  else if (name === "month") { el.dateFrom.value = monthStartIso(today); el.dateTo.value = today; }
+  highlightPreset(name);
+  try { await refresh(); updateRangeLabel(); } catch (error) { showError(error); }
+});
+
 const rangeChanged = async () => {
-  try { await refresh(); } catch (error) { showError(error); }
+  highlightPreset("custom");
+  try { await refresh(); updateRangeLabel(); } catch (error) { showError(error); }
 };
 el.dateFrom.addEventListener("change", rangeChanged);
 el.dateTo.addEventListener("change", rangeChanged);
@@ -953,6 +998,6 @@ document.getElementById("exportLeaderboardCsv").addEventListener("click", () => 
   ]);
 });
 
-document.getElementById("refreshButton").addEventListener("click", () => refresh().catch(showError));
+document.getElementById("refreshButton").addEventListener("click", () => refresh().then(updateRangeLabel).catch(showError));
 function showError(error) { unlockSubmitButtons(); connection("error", "API error"); el.notice.textContent = error.message; el.notice.classList.add("error"); }
-refresh({ allowClamp: true }).catch(showError);
+refresh({ allowClamp: true }).then(syncRangeUI).catch(showError);
