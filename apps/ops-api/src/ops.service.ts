@@ -799,6 +799,21 @@ export class OpsService {
     return this.db.many<any>(`SELECT person_id, operator_class, status, accepted_at, approved_at, rejected_at FROM ops_operator_contracts`);
   }
 
+  // Guarantor PDF is attached to the PERSON (owner_type='person', doc_type='guarantor_form').
+  // One row per person who has an active guarantor on file, carrying the link_id so the
+  // HR People list can both flag "on file" and link straight to the document.
+  async listGuarantorStatus() {
+    return this.db.many<any>(
+      `SELECT DISTINCT ON (l.owner_id)
+              l.owner_id AS person_id, l.link_id, l.label,
+              l.created_at AS uploaded_at, m.content_type
+         FROM ops_document_links l
+         JOIN ops_media_files m ON m.media_id = l.media_id
+        WHERE l.owner_type = 'person' AND l.doc_type = 'guarantor_form' AND l.active
+        ORDER BY l.owner_id, l.created_at DESC`
+    );
+  }
+
   async listContractTemplates() {
     return this.db.many(`SELECT template_id, operator_class, version, title, status, effective_from, created_by, created_at, updated_at
        FROM ops_contract_templates ORDER BY operator_class ASC, version DESC`);

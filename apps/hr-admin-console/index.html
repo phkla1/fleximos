@@ -92,11 +92,17 @@
               <option value="inactive">Inactive</option>
               <option value="suspended">Suspended</option>
             </select>
+            <select data-guarantor-filter aria-label="Filter by guarantor status">
+              <option value="">Guarantor: all</option>
+              <option value="missing">Guarantor missing</option>
+              <option value="on_file">Guarantor on file</option>
+            </select>
             <span class="count-note" data-count="people"></span>
+            <span class="count-note" data-guarantor-count></span>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>NIN</th><th>Address / licence</th><th>Status</th><th class="actions-col">Actions</th></tr></thead>
+              <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>NIN</th><th>Address / licence</th><th>Status</th><th>Guarantor</th><th class="actions-col">Actions</th></tr></thead>
               <tbody id="peopleRows"></tbody>
             </table>
           </div>

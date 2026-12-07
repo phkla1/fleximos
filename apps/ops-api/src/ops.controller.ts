@@ -171,6 +171,16 @@ export class OpsController {
     return { data: await this.ops.listContractStatuses() };
   }
 
+  @ApiTags("Operator contracts")
+  @ApiBearerAuth()
+  @Get("ops/v1/guarantor-status")
+  @ApiOperation({ summary: "Per-person guarantor-on-file status (system-admin/HR) for the People roster" })
+  async guarantorStatus(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return { data: await this.ops.listGuarantorStatus() };
+  }
+
   @ApiTags("Operators")
   @ApiBearerAuth()
   @Get("ops/v1/operators/:operatorId")

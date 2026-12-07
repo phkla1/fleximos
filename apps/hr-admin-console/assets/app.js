@@ -1,7 +1,8 @@
 const KNOWN_ROLES = ["owner", "admin", "manager", "finance", "supervisor", "operator"];
 
 const state = {
-  people: [], users: [], roleAssignments: [], amoebas: [], sites: [], serviceAccounts: [], hospitals: [], me: {}
+  people: [], users: [], roleAssignments: [], amoebas: [], sites: [], serviceAccounts: [], hospitals: [], me: {},
+  contractStatuses: [], guarantors: new Map()
 };
 // Only an owner may assign/remove the owner role (enforced server-side too); the
 // UI hides the Owner affordance from everyone else so there's no false option.
@@ -222,18 +223,44 @@ function actionsCell(section, id, status, { archive = false } = {}) {
   const danger = dead ? "" : "danger-text";
   const resetPin = section === "users" && !dead
     ? `<button type="button" class="linklike" data-reset-pin data-id="${escapeHtml(id)}">Reset PIN</button>` : "";
-  const guarantor = section === "people"
-    ? `<button type="button" class="ghost" data-guarantor="${escapeHtml(id)}">Guarantor PDF</button>` : "";
   return `<td class="actions"><button type="button" class="ghost" data-edit="${section}" data-id="${escapeHtml(id)}">Edit</button>
-    ${resetPin}${guarantor}
+    ${resetPin}
     <button type="button" class="linklike ${danger}" data-lifecycle="${section}" data-id="${escapeHtml(id)}" data-next="${dead ? "active" : (archive ? "archived" : "inactive")}">${verb}</button>
     ${idChip(id)}</td>`;
 }
 
+// A person needs a guarantor on file only if they're an operator (rider/driver).
+function operatorPersonIds() {
+  return new Set(state.users.filter((u) => (u.roles || []).includes("operator") || u.operator_class).map((u) => u.person_id));
+}
+
+// The Guarantor cell: "—" for non-operators; a green "On file" + View/Replace when a
+// PDF is attached to the person; a red "Missing" + Upload when it isn't.
+function guarantorCell(personId, isOperator) {
+  if (!isOperator) return '<td><small class="subtle">—</small></td>';
+  const g = state.guarantors.get(personId);
+  if (g) {
+    const when = g.uploaded_at ? new Date(g.uploaded_at).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "";
+    return `<td><span class="pill ok">✓ On file</span>
+      <a href="#" class="linklike" data-view-guarantor="${escapeHtml(g.link_id)}">View PDF</a>
+      <button type="button" class="linklike" data-guarantor="${escapeHtml(personId)}">Replace</button>
+      ${when ? `<small>Uploaded ${escapeHtml(when)}</small>` : ""}</td>`;
+  }
+  return `<td><span class="pill bad">Missing</span>
+    <button type="button" class="linklike" data-guarantor="${escapeHtml(personId)}">Upload</button></td>`;
+}
+
 function renderPeople() {
   const rows = state.people.map((p) => ({ ...p, __status: p.global_status }));
-  const shown = applyFilter("people", rows, (p) => `${p.display_name} ${p.phone || ""} ${p.email || ""}`);
+  const operators = operatorPersonIds();
+  let shown = applyFilter("people", rows, (p) => `${p.display_name} ${p.phone || ""} ${p.email || ""}`);
+  const gFilter = document.querySelector("[data-guarantor-filter]")?.value || "";
+  if (gFilter === "missing") shown = shown.filter((p) => operators.has(p.person_id) && !state.guarantors.has(p.person_id));
+  else if (gFilter === "on_file") shown = shown.filter((p) => operators.has(p.person_id) && state.guarantors.has(p.person_id));
   setCount("people", shown.length, rows.length);
+  const missingCount = rows.filter((p) => operators.has(p.person_id) && !state.guarantors.has(p.person_id)).length;
+  const gCountEl = document.querySelector("[data-guarantor-count]");
+  if (gCountEl) gCountEl.textContent = missingCount ? `${missingCount} operator${missingCount === 1 ? "" : "s"} missing a guarantor` : "All operators have a guarantor on file";
   els.peopleRows.innerHTML = shown.length ? shown.map((p) => {
     const id = p.person_id;
     if (editing.people === id) {
@@ -245,6 +272,7 @@ function renderPeople() {
         <td><label style="display:block;font-size:11px;color:#6b7280">Address (required)<input data-field="residential_address" value="${escapeHtml(p.residential_address || "")}" placeholder="Street, area, city" style="display:block;width:100%" /></label>
           <label style="display:block;font-size:11px;color:#6b7280;margin-top:6px">Licence (drivers)<input data-field="drivers_licence_no" value="${escapeHtml(p.drivers_licence_no || "")}" placeholder="Optional" style="display:block;width:100%" /></label></td>
         <td><select data-field="status">${statusOptions("person", p.global_status)}</select></td>
+        ${guarantorCell(id, operators.has(id))}
         ${actionsCell("people", id, p.global_status)}</tr>`;
     }
     return `<tr data-row="people:${escapeHtml(id)}">
@@ -254,8 +282,9 @@ function renderPeople() {
       <td>${escapeHtml(p.nin || "—")}</td>
       <td>${p.residential_address ? escapeHtml(p.residential_address) : '<small style="color:#b4432b">No address</small>'}${p.drivers_licence_no ? `<small>Licence: ${escapeHtml(p.drivers_licence_no)}</small>` : ""}</td>
       <td>${statusPill(p.global_status)}</td>
+      ${guarantorCell(id, operators.has(id))}
       ${actionsCell("people", id, p.global_status)}</tr>`;
-  }).join("") : `<tr><td colspan="7" class="empty">No people match this view.</td></tr>`;
+  }).join("") : `<tr><td colspan="8" class="empty">No people match this view.</td></tr>`;
 }
 
 function renderUsers() {
@@ -475,16 +504,18 @@ async function refresh() {
   setConnection(null, "Connecting…");
   setNotice("Loading…");
   try {
-    const [people, users, roleAssignments, amoebas, sites, serviceAccounts, contractStatuses, templates, me] = await Promise.all([
+    const [people, users, roleAssignments, amoebas, sites, serviceAccounts, contractStatuses, templates, guarantors, me] = await Promise.all([
       api("/identity/v1/people"), api("/identity/v1/users"), api("/identity/v1/role-assignments"),
       api("/amoeba/v1/amoebas"), api("/amoeba/v1/sites"), api("/identity/v1/service-accounts"),
       opsApi("/ops/v1/contract-statuses").catch(() => ({ data: [] })),
       opsApi("/ops/v1/contract-templates").catch(() => ({ data: [] })),
+      opsApi("/ops/v1/guarantor-status").catch(() => ({ data: [] })),
       api("/identity/v1/me").catch(() => ({}))
     ]);
     state.people = people.data; state.users = users.data; state.roleAssignments = roleAssignments.data;
     state.amoebas = amoebas.data; state.sites = sites.data; state.serviceAccounts = serviceAccounts.data;
     state.contractStatuses = contractStatuses.data || []; state.templates = templates.data || [];
+    state.guarantors = new Map((guarantors.data || []).map((g) => [g.person_id, g]));
     state.me = me || {};
     render();
     setConnection(true, "Connected");
@@ -998,12 +1029,28 @@ els.templateRows?.addEventListener("click", async (event) => {
 /* ---------- guarantor PDF on the person (ops-api doc store) ---------- */
 let pendingGuarantorPerson = null;
 document.addEventListener("click", (event) => {
+  const view = event.target.closest("[data-view-guarantor]");
+  if (view) { event.preventDefault(); void viewGuarantor(view.dataset.viewGuarantor); return; }
   const btn = event.target.closest("[data-guarantor]");
   if (!btn) return;
   pendingGuarantorPerson = btn.dataset.guarantor;
   els.guarantorFileInput.value = "";
   els.guarantorFileInput.click();
 });
+
+// Open the stored guarantor PDF in a new tab. The content route is bearer-auth'd
+// (system-admin/HR for person-owned docs), so fetch as a blob rather than a plain link.
+async function viewGuarantor(linkId) {
+  try {
+    const response = await fetch(`${opsApiBase()}/ops/v1/documents/${encodeURIComponent(linkId)}/content`, {
+      headers: { Authorization: `Bearer ${token()}` }
+    });
+    if (!response.ok) throw new Error("Could not open the guarantor document.");
+    const objectUrl = URL.createObjectURL(await response.blob());
+    window.open(objectUrl, "_blank");
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+  } catch (error) { setNotice(error.message || "Could not open the guarantor document.", true); }
+}
 els.guarantorFileInput?.addEventListener("change", async () => {
   const file = els.guarantorFileInput.files[0];
   if (!file || !pendingGuarantorPerson) return;
@@ -1024,8 +1071,10 @@ els.guarantorFileInput?.addEventListener("change", async () => {
         content_base64: String(dataUrl).split(",")[1]
       })
     });
-    setNotice("Guarantor document uploaded.");
+    const who = personName(pendingGuarantorPerson);
     pendingGuarantorPerson = null;
+    await refresh();
+    setNotice(`✓ Guarantor document saved for ${who} — the People row now shows “On file”.`);
   } catch (error) { setNotice(error.message || "Could not upload the guarantor document.", true); }
 });
 
@@ -1045,6 +1094,7 @@ document.querySelectorAll("[data-search]").forEach((input) => {
 document.querySelectorAll("[data-status-filter]").forEach((select) => {
   select.addEventListener("change", () => { filters[select.dataset.statusFilter].status = select.value; renderSection(select.dataset.statusFilter); });
 });
+document.querySelector("[data-guarantor-filter]")?.addEventListener("change", () => renderPeople());
 function renderSection(section) {
   ({ people: renderPeople, users: renderUsers, access: renderAccess, amoebas: renderAmoebas, sites: renderSites })[section]?.();
 }
