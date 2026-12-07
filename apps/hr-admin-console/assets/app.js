@@ -1121,7 +1121,9 @@ const SAVE = {
   users: async (id, row) => {
     const b = rowBody(row, ["status"]);
     b.roles = roleDraft || state.users.find((u) => u.user_id === id)?.roles || [];
-    if (!b.roles.length) throw new Error("A user needs at least one role.");
+    // A user may hold no roles — a login whose access is yet to be assigned, or one
+    // stripped of a role granted in error (e.g. a test operator). The backend accepts
+    // an empty role set; such a login simply can't open any console until a role is added.
     await api(`/identity/v1/users/${id}`, { method: "PATCH", headers: { "Idempotency-Key": idempotencyKey("user-update") }, body: JSON.stringify(b) });
     return "User updated.";
   },
