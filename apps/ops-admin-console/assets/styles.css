@@ -275,6 +275,34 @@ textarea { resize: vertical; }
 .pill.scheduled { background: #e4edf5; color: var(--blue); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .row-actions button { min-height: 38px; }
+
+/* Roster cards (operator + vehicle rosters) — a calmer card than the shared
+   .data-row grid: identity + status on top, a labelled field grid that reflows,
+   then one actions row. Scoped to .roster-card so other .data-row lists are untouched. */
+.roster-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-soft); padding: 15px 17px; }
+.rc-head { display: flex; align-items: flex-start; gap: 12px; }
+.rc-ident { flex: 1; min-width: 0; }
+.rc-ident strong { display: block; font-size: 15px; }
+.rc-ident small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; word-break: break-all; }
+.rc-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.rc-head-right select { min-height: 38px; width: auto; }
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 15px; margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); }
+.rc-field-label, .rc-field > label { display: block; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; color: var(--muted); }
+.rc-field select, .rc-field input { display: block; width: 100%; margin-top: 6px; }
+.rc-field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-height: 16px; }
+.rc-note { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.rc-unassign { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--red); font-size: 12px; font-weight: 750; cursor: pointer; }
+.rc-unassign:hover { background: none; filter: none; text-decoration: underline; }
+.rc-ro strong { display: block; font-size: 14px; margin-top: 6px; }
+.rc-ro strong.muted { color: var(--muted); font-weight: 600; }
+.rc-ro small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.rc-ro .pill { margin-top: 6px; }
+.rc-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.rc-meta small { color: var(--muted); font-size: 12px; }
+.rc-meta .row-check { margin-left: auto; }
+.rc-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); }
+.rc-actions button { min-height: 40px; }
+
 .empty { padding: 26px; border: 1px dashed #b9c5bd; border-radius: 7px; color: var(--muted); text-align: center; }
 .api-settings { padding-bottom: 20px; }
 .control-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }

@@ -674,9 +674,12 @@ function renderOptions() {
   const hasRole = (pid, role) => roles.get(pid)?.has(role);
   const alreadyOperator = new Set(state.operators.map((o) => o.person_id));
 
-  // Person: only people who hold the Operator role in Identity and aren't
-  // already on the roster (a person can only be one operator).
-  const operatorPeople = state.people.filter((p) => hasRole(p.person_id, "operator") && !alreadyOperator.has(p.person_id));
+  // Person: only people who hold the Operator role in Identity, aren't already on
+  // the roster (a person can only be one operator), and are still active — a person
+  // HR has deactivated/suspended/archived must be reactivated before being added.
+  const operatorPeople = state.people.filter((p) => hasRole(p.person_id, "operator")
+    && !alreadyOperator.has(p.person_id)
+    && !["inactive", "suspended", "archived"].includes(p.global_status));
   el.operatorForm.elements.person_id.innerHTML = operatorPeople.length
     ? optionHtml(operatorPeople, "person_id", "display_name")
     : `<option value="" disabled selected>No eligible people — grant the Operator role in the Identity console</option>`;
@@ -706,6 +709,14 @@ function updateSiteOptions() {
     && site.status === "active");
   // Site is optional — blank means "use the amoeba's site" (the operator inherits it).
   el.operatorForm.elements.site_id.innerHTML = `<option value="">— Use amoeba's site —</option>` + optionHtml(sites, "site_id", "name");
+  // Show who supervises the chosen amoeba — the new operator inherits this supervisor.
+  const supNote = el.operatorForm.querySelector("[data-operator-form-supervisor]");
+  if (supNote) {
+    const amoeba = state.amoebas.find((a) => a.amoeba_id === amoebaId);
+    supNote.textContent = amoeba
+      ? (amoeba.supervisor_person_id ? `Supervisor: ${nameForPerson(amoeba.supervisor_person_id)}` : "No supervisor set for this amoeba")
+      : "";
+  }
 }
 
 // Inline roster-row reassignment: the site option list for a given amoeba. Keeps
@@ -1039,31 +1050,75 @@ function render() {
     return true;
   }) : [];
   const unassignedActive = state.operators.filter((o) => !o.amoeba_id && !["inactive", "suspended"].includes(o.operator_status)).length;
+  // Break the roster count down by what each operator actually is, so it reconciles
+  // with the Amoeba board: the board's "/N live" denominator is ACTIVE, non-test
+  // operators only — pending-activation riders show on the roster (you activate them
+  // here) but not on the board. "active" below therefore equals the board denominator.
+  // Categories are mutually exclusive (inactive/suspended are already filtered out).
+  let activeN = 0, pendingN = 0, testN = 0, otherN = 0;
+  for (const o of currentOperators) {
+    if (o.is_test) testN++;
+    else if (o.operator_status === "active") activeN++;
+    else if (o.operator_status === "pending_activation") pendingN++;
+    else otherN++;
+  }
+  const parts = [`${activeN} active`];
+  if (pendingN) parts.push(`${pendingN} pending activation`);
+  if (testN) parts.push(`${testN} test`);
+  if (otherN) parts.push(`${otherN} other`);
+  let scopedSummary = `${currentOperators.length} operator${currentOperators.length === 1 ? "" : "s"} · ${parts.join(" · ")}`;
+  // When a specific amoeba is the scope, name its supervisor so you see at a glance
+  // who runs the team you're looking at (supervisor follows the amoeba).
+  const scopedAmoeba = (selectedOperatorAmoeba && !["__all", "__unassigned"].includes(selectedOperatorAmoeba))
+    ? state.amoebas.find((a) => a.amoeba_id === selectedOperatorAmoeba) : null;
+  if (scopedAmoeba) {
+    scopedSummary += ` · Supervisor: ${scopedAmoeba.supervisor_person_id ? nameForPerson(scopedAmoeba.supervisor_person_id) : "none set (set it on the amoeba in the HR console)"}`;
+  }
   el.operatorFilterSummary.textContent = hasOperatorScope
-    ? `${currentOperators.length} matching active ${currentOperators.length === 1 ? "operator" : "operators"}`
+    ? scopedSummary
     : unassignedActive
       ? `${unassignedActive} operator${unassignedActive === 1 ? "" : "s"} not yet in an amoeba — pick “⚠ Unassigned (no amoeba)” to place them. Or select an amoeba / search.`
       : "Select an amoeba, or search by name or vehicle.";
   el.operatorList.innerHTML = currentOperators.length ? currentOperators.map((operator) => `
-    <article class="data-row" data-operator-id="${escapeHtml(operator.operator_id)}">
-      <div><strong>${escapeHtml(nameForPerson(operator.person_id))}</strong><small>${escapeHtml(operator.operator_id)}</small>${operator.accommodated ? `<span class="pill ${operator.operator_status === "active" ? "" : "open"}" title="${operator.operator_status === "active" ? "Housed — holding a bed" : "Bed reserved until activation"}">🏠 ${operator.operator_status === "active" ? "Housed" : "Reserved"}</span>` : ""}</div>
-      <div><span class="row-label">Assignment</span>
-        <select class="row-field" aria-label="Amoeba" data-operator-amoeba><option value="" ${operator.amoeba_id ? "" : "selected"}>— Unassigned —</option>${optionHtml(state.amoebas, "amoeba_id", "name", operator.amoeba_id)}</select>
-        <select class="row-field" aria-label="Site" data-operator-site>${rowSiteOptions(operator.amoeba_id, operator.site_id || "")}</select>
-        <small class="row-note" data-operator-supervisor-note>Supervisor: ${operator.supervisor_person_id ? escapeHtml(nameForPerson(operator.supervisor_person_id)) : "set on the amoeba (HR console)"}</small>
+    <article class="roster-card" data-operator-id="${escapeHtml(operator.operator_id)}">
+      <div class="rc-head">
+        <div class="rc-ident">
+          <strong>${escapeHtml(nameForPerson(operator.person_id))}</strong>
+          <small>${escapeHtml(operator.operator_id)}</small>
+        </div>
+        <div class="rc-head-right">
+          ${operator.accommodated ? `<span class="pill ${operator.operator_status === "active" ? "" : "open"}" title="${operator.operator_status === "active" ? "Housed — holding a bed" : "Bed reserved until activation"}">🏠 ${operator.operator_status === "active" ? "Housed" : "Reserved"}</span>` : ""}
+          <select aria-label="Operator status" data-operator-status>
+            ${["pending_activation", "active", "inactive", "suspended"].map((value) => `<option value="${value}" ${value === operator.operator_status ? "selected" : ""}>${value}</option>`).join("")}
+          </select>
+        </div>
       </div>
-      <div><span class="row-label">Vehicle</span>
-        <select class="row-field" aria-label="Vehicle" data-operator-vehicle>${rowVehicleOptions(operator.amoeba_id, operator.vehicle_id || "")}</select>
-        <label class="row-target">Target ₦<input type="number" min="0" step="any" aria-label="Daily target override (NGN)" title="Blank = company default for this rider's housing status" placeholder="default" data-operator-target value="${operator.daily_revenue_target_ngn != null ? Number(operator.daily_revenue_target_ngn) : ""}" /></label></div>
-      <div><span class="row-label">Platforms</span><strong>${operator.platform_registrations.length}</strong><small>${operator.platform_registrations.map((item) => item.platform_display_name).join(", ") || "Not registered"}</small></div>
-      <div class="row-actions">
-        <select aria-label="Operator status" data-operator-status>
-          ${["pending_activation", "active", "inactive", "suspended"].map((value) => `<option value="${value}" ${value === operator.operator_status ? "selected" : ""}>${value}</option>`).join("")}
-        </select>
-        <label class="row-check" title="${escapeHtml(accommodationHint(operator))}"><input type="checkbox" data-operator-accommodated ${operator.accommodated ? "checked" : ""} ${accommodationDisabled(operator) ? "disabled" : ""} /> Accommodated</label>
-        <button type="button" data-save-operator="${escapeHtml(operator.operator_id)}">Save</button>
+      <div class="rc-grid">
+        <div class="rc-field">
+          <div class="rc-field-head"><label>Amoeba</label>${operator.amoeba_id ? `<button type="button" class="rc-unassign" data-operator-unassign="${escapeHtml(operator.operator_id)}" title="Remove from this amoeba — the operator moves to Unassigned">Unassign</button>` : ""}</div>
+          <select aria-label="Amoeba" data-operator-amoeba><option value="" ${operator.amoeba_id ? "" : "selected"}>— Unassigned —</option>${optionHtml(state.amoebas, "amoeba_id", "name", operator.amoeba_id)}</select>
+          <small class="rc-note" data-operator-supervisor-note>Supervisor: ${operator.supervisor_person_id ? escapeHtml(nameForPerson(operator.supervisor_person_id)) : "set on the amoeba (HR console)"}</small>
+        </div>
+        <div class="rc-field"><label>Site</label>
+          <select aria-label="Site" data-operator-site>${rowSiteOptions(operator.amoeba_id, operator.site_id || "")}</select>
+        </div>
+        <div class="rc-field"><label>Vehicle</label>
+          <select aria-label="Vehicle" data-operator-vehicle>${rowVehicleOptions(operator.amoeba_id, operator.vehicle_id || "")}</select>
+        </div>
+        <div class="rc-field"><label>Daily target (₦)</label>
+          <input type="number" min="0" step="any" aria-label="Daily target override (NGN)" title="Blank = company default for this rider's housing status" placeholder="default" data-operator-target value="${operator.daily_revenue_target_ngn != null ? Number(operator.daily_revenue_target_ngn) : ""}" />
+        </div>
+      </div>
+      <div class="rc-meta">
+        <span class="rc-field-label">Platforms</span>
+        <strong>${operator.platform_registrations.length}</strong>
+        <small>${operator.platform_registrations.map((item) => item.platform_display_name).join(", ") || "Not registered"}</small>
         <button type="button" class="secondary" data-register-operator="${escapeHtml(operator.operator_id)}">Add platform</button>
+        <label class="row-check" title="${escapeHtml(accommodationHint(operator))}"><input type="checkbox" data-operator-accommodated ${operator.accommodated ? "checked" : ""} ${accommodationDisabled(operator) ? "disabled" : ""} /> Accommodated</label>
+      </div>
+      <div class="rc-actions">
         <button type="button" class="secondary" data-operator-docs="${escapeHtml(operator.operator_id)}">Documents</button>
+        <button type="button" data-save-operator="${escapeHtml(operator.operator_id)}">Save changes</button>
       </div>
     </article>
   `).join("") : `<div class="empty">${hasOperatorScope ? "No operators match this scope." : "Choose a roster scope to view operators."}</div>`;
@@ -1082,26 +1137,40 @@ function render() {
     ? `${currentVehicles.length} matching active ${currentVehicles.length === 1 ? "vehicle" : "vehicles"}`
     : "Select an amoeba, or search by plate or model.";
   el.vehicleList.innerHTML = currentVehicles.length ? currentVehicles.map((vehicle) => `
-    <article class="data-row" data-vehicle-id="${escapeHtml(vehicle.vehicle_id)}">
-      <div><strong>${escapeHtml(vehicle.plate || (vehicle.tracker_device_id ? "VIN " + vehicle.tracker_device_id : "(no plate)"))}</strong><small>${escapeHtml(vehicle.vehicle_type)}${vehicle.powertrain ? ` · ${vehicle.powertrain === "ev" ? "EV" : "ICE"}` : ""}${vehicle.make_model ? " · " + escapeHtml(vehicle.make_model) : ""}</small></div>
-      <div><span class="row-label">Reg. plate</span><input class="row-field" aria-label="Registration plate" data-vehicle-plate value="${escapeHtml(vehicle.plate || "")}" placeholder="not set yet" autocapitalize="characters" /></div>
-      <div><span class="row-label">Amoeba</span><select class="row-field" aria-label="Amoeba" data-vehicle-amoeba><option value="" ${vehicle.amoeba_id ? "" : "selected"}>Unassigned (warehouse)</option>${optionHtml(state.amoebas, "amoeba_id", "name", vehicle.amoeba_id || "")}</select></div>
-      <div><span class="row-label">Operator</span>${(() => {
-        const holder = operatorForVehicle(vehicle.vehicle_id);
-        return holder
-          ? `<strong>${escapeHtml(nameForPerson(holder.person_id))}</strong><small>${escapeHtml(nameForSite(holder.site_id) || nameForAmoeba(holder.amoeba_id))}</small>`
-          : `<strong class="muted">Unassigned</strong>`;
-      })()}</div>
-      <div><span class="row-label">Tracker</span>${(() => {
-        const t = vehicleTracking(vehicle);
-        const head = vehicle.tracker_provider || vehicle.tracker_device_id
-          ? `<strong>${escapeHtml(TRACKER_LABEL[vehicle.tracker_provider] || vehicle.tracker_provider || "tracker")}</strong><small>${escapeHtml(vehicle.tracker_device_id || "auto by plate")}</small>`
-          : "";
-        return `${head}<span class="pill ${t.cls}">${escapeHtml(t.text)}</span>`;
-      })()}</div>
-      <div class="row-actions"><span class="pill">${escapeHtml(vehicle.status)}</span>
-        <button type="button" data-save-vehicle="${escapeHtml(vehicle.vehicle_id)}">Save</button>
-        <button type="button" class="secondary" data-vehicle-docs="${escapeHtml(vehicle.vehicle_id)}">Documents</button></div>
+    <article class="roster-card" data-vehicle-id="${escapeHtml(vehicle.vehicle_id)}">
+      <div class="rc-head">
+        <div class="rc-ident">
+          <strong>${escapeHtml(vehicle.plate || (vehicle.tracker_device_id ? "VIN " + vehicle.tracker_device_id : "(no plate)"))}</strong>
+          <small>${escapeHtml(vehicle.vehicle_type)}${vehicle.powertrain ? ` · ${vehicle.powertrain === "ev" ? "EV" : "ICE"}` : ""}${vehicle.make_model ? " · " + escapeHtml(vehicle.make_model) : ""}</small>
+        </div>
+        <div class="rc-head-right"><span class="pill">${escapeHtml(vehicle.status)}</span></div>
+      </div>
+      <div class="rc-grid">
+        <div class="rc-field"><label>Reg. plate</label>
+          <input aria-label="Registration plate" data-vehicle-plate value="${escapeHtml(vehicle.plate || "")}" placeholder="not set yet" autocapitalize="characters" />
+        </div>
+        <div class="rc-field">
+          <div class="rc-field-head"><label>Amoeba</label>${vehicle.amoeba_id ? `<button type="button" class="rc-unassign" data-vehicle-unassign="${escapeHtml(vehicle.vehicle_id)}" title="Return to the warehouse — unassign from this amoeba">To warehouse</button>` : ""}</div>
+          <select aria-label="Amoeba" data-vehicle-amoeba><option value="" ${vehicle.amoeba_id ? "" : "selected"}>Unassigned (warehouse)</option>${optionHtml(state.amoebas, "amoeba_id", "name", vehicle.amoeba_id || "")}</select>
+        </div>
+        <div class="rc-field rc-ro"><span class="rc-field-label">Operator</span>${(() => {
+          const holder = operatorForVehicle(vehicle.vehicle_id);
+          return holder
+            ? `<strong>${escapeHtml(nameForPerson(holder.person_id))}</strong><small>${escapeHtml(nameForSite(holder.site_id) || nameForAmoeba(holder.amoeba_id))}</small>`
+            : `<strong class="muted">Unassigned</strong>`;
+        })()}</div>
+        <div class="rc-field rc-ro"><span class="rc-field-label">Tracker</span>${(() => {
+          const t = vehicleTracking(vehicle);
+          const head = vehicle.tracker_provider || vehicle.tracker_device_id
+            ? `<strong>${escapeHtml(TRACKER_LABEL[vehicle.tracker_provider] || vehicle.tracker_provider || "tracker")}</strong><small>${escapeHtml(vehicle.tracker_device_id || "auto by plate")}</small>`
+            : "";
+          return `${head}<span class="pill ${t.cls}">${escapeHtml(t.text)}</span>`;
+        })()}</div>
+      </div>
+      <div class="rc-actions">
+        <button type="button" class="secondary" data-vehicle-docs="${escapeHtml(vehicle.vehicle_id)}">Documents</button>
+        <button type="button" data-save-vehicle="${escapeHtml(vehicle.vehicle_id)}">Save changes</button>
+      </div>
     </article>
   `).join("") : `<div class="empty">${hasVehicleScope ? "No vehicles match this scope." : "Choose a fleet scope to view vehicles."}</div>`;
 
@@ -2490,10 +2559,38 @@ let pendingAction = null;
 document.addEventListener("click", async (event) => {
   const alertButton = event.target.closest("[data-alert-action]");
   const saveOperator = event.target.closest("[data-save-operator]");
+  const unassignOperator = event.target.closest("[data-operator-unassign]");
   const registerOperator = event.target.closest("[data-register-operator]");
   const operatorDocs = event.target.closest("[data-operator-docs]");
   const vehicleDocs = event.target.closest("[data-vehicle-docs]");
   const saveVehicle = event.target.closest("[data-save-vehicle]");
+  const unassignVehicle = event.target.closest("[data-vehicle-unassign]");
+  if (unassignOperator) {
+    // One-click remove from amoeba: clears amoeba + site (status/target untouched),
+    // and frees any bed — leaving the site means they're no longer accommodated.
+    // The operator drops to the Unassigned scope.
+    try {
+      await ops(`/ops/v1/operators/${unassignOperator.dataset.operatorUnassign}`, {
+        method: "PATCH",
+        headers: { "Idempotency-Key": key("operator-unassign") },
+        body: JSON.stringify({ amoeba_id: null, site_id: null, accommodated: false })
+      });
+      await refresh("Operator removed from the amoeba — now unassigned.");
+    } catch (error) { showError(error); }
+    return;
+  }
+  if (unassignVehicle) {
+    // One-click return to warehouse: clears the amoeba (plate kept).
+    try {
+      await ops(`/ops/v1/vehicles/${unassignVehicle.dataset.vehicleUnassign}`, {
+        method: "PATCH",
+        headers: { "Idempotency-Key": key("vehicle-unassign") },
+        body: JSON.stringify({ amoeba_id: null })
+      });
+      await refresh("Vehicle returned to the warehouse — now unassigned.");
+    } catch (error) { showError(error); }
+    return;
+  }
   const replayJob = event.target.closest("[data-replay-job]");
   const openTeam = event.target.closest("[data-open-team]");
   const closeTeam = event.target.closest("[data-close-team]");
