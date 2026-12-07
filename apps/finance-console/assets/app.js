@@ -26,7 +26,7 @@ const ids = [
   "accessMode", "webhookEventCount", "reconciliationRunCount", "periodCloseCount", "lastWebhookAt", "runSandboxTest", "closePeriod",
   "reservedAccountMetric", "reservedAccountMetricNote", "depositMetric", "depositMetricNote",
   "cashExposureMetric", "cashExposureMetricNote", "periodCloseBanner", "cashSummaryList", "cashExceptionList",
-  "periodCloseList", "exportCashCsv", "exportAccountsCsv", "adjustmentDialog", "adjustmentForm", "adjustmentDialogTitle",
+  "periodCloseList", "exportCashCsv", "exportAccountsCsv", "exportEarningsCsv", "earningsRows", "earningsFoot", "earningsContext", "adjustmentDialog", "adjustmentForm", "adjustmentDialogTitle",
   "adjustmentDialogSummary", "adjustmentOperatorId", "adjustmentType", "adjustmentAmount",
   "adjustmentReason", "adjustmentEvidence", "adjustmentNotes"
 ];
@@ -72,6 +72,70 @@ function downloadCsv(filename, headers, rows) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+// Per-rider daily earnings: one row per operator per day over the scoped range,
+// straight from the ride-platform daily records. Gross = ride_revenue_ngn (GMV),
+// Net = net_earnings_ngn (take-home after platform commission + booking fees).
+function earningsRecords() {
+  return state.performance.slice().sort((a, b) =>
+    String(b.record_date).localeCompare(String(a.record_date))
+    || personName(a.person_id).localeCompare(personName(b.person_id)));
+}
+function renderEarnings() {
+  const rows = earningsRecords();
+  if (el.earningsContext) el.earningsContext.textContent = rows.length
+    ? `${rows.length} rider-day rows ${state.dateFrom === state.dateTo ? `for ${state.dateFrom}` : `from ${state.dateFrom} to ${state.dateTo}`}. Gross (GMV) is the platform ride price; Net is the rider take-home after platform commission and booking fees.`
+    : `No rider earnings in the selected range.`;
+  if (!rows.length) {
+    el.earningsRows.innerHTML = `<tr><td colspan="8" class="earnings-empty">No rider earnings for this range.</td></tr>`;
+    el.earningsFoot.innerHTML = "";
+    return;
+  }
+  el.earningsRows.innerHTML = rows.map((r) => `
+    <tr>
+      <td>${escapeHtml(String(r.record_date).slice(0, 10))}</td>
+      <td>${escapeHtml(personName(r.person_id))}</td>
+      <td>${escapeHtml(amoebaName(r.amoeba_id))}</td>
+      <td>${escapeHtml(r.platform_display_name || r.platform || "—")}</td>
+      <td class="num">${Number(r.trips_completed || 0)}/${Number(r.trips_total || 0)}</td>
+      <td class="num">${money(r.ride_revenue_ngn)}</td>
+      <td class="num">${money(r.net_earnings_ngn)}</td>
+      <td class="num">${Number(r.hours_online || 0).toFixed(1)}</td>
+    </tr>`).join("");
+  const sum = rows.reduce((t, r) => {
+    t.gross += Number(r.ride_revenue_ngn || 0);
+    t.net += Number(r.net_earnings_ngn || 0);
+    t.trips += Number(r.trips_completed || 0);
+    t.hours += Number(r.hours_online || 0);
+    return t;
+  }, { gross: 0, net: 0, trips: 0, hours: 0 });
+  el.earningsFoot.innerHTML = `<tr>
+    <td colspan="4">Total · ${rows.length} rows</td>
+    <td class="num">${sum.trips.toLocaleString()}</td>
+    <td class="num">${money(sum.gross)}</td>
+    <td class="num">${money(sum.net)}</td>
+    <td class="num">${sum.hours.toFixed(1)}</td>
+  </tr>`;
+}
+function exportEarnings() {
+  const headers = ["Date", "Rider", "Amoeba", "Platform", "Vehicle Plate", "Trips Completed", "Trips Total", "Cash Trips", "Gross (GMV) NGN", "Net NGN", "Booking Fees NGN", "Hours Online"];
+  const rows = earningsRecords().map((r) => [
+    String(r.record_date).slice(0, 10),
+    personName(r.person_id),
+    amoebaName(r.amoeba_id),
+    r.platform_display_name || r.platform || "",
+    r.vehicle_plate || "",
+    Number(r.trips_completed || 0),
+    Number(r.trips_total || 0),
+    Number(r.cash_trips || 0),
+    Number(r.ride_revenue_ngn || 0),
+    Number(r.net_earnings_ngn || 0),
+    Number(r.booking_fees_ngn || 0),
+    Number(r.hours_online || 0)
+  ]);
+  if (!rows.length) { el.notice.textContent = "No rider earnings to export for this range."; return; }
+  downloadCsv(`rider-earnings-${state.dateFrom}_to_${state.dateTo}.csv`, headers, rows);
 }
 
 async function request(base, path, options = {}) {
@@ -157,6 +221,7 @@ function unlockSubmitButtons() {
 function render() {
   unlockSubmitButtons();
   syncPaymentRecordForm();
+  renderEarnings();
   const activeOperators = state.operators.filter((operator) => operator.operator_status === "active");
   const netEarnings = state.performance.reduce((totals, record) => {
     const type = record.platform_vehicle_type || record.vehicle_type;
@@ -472,11 +537,49 @@ async function refresh({ keepRange = false } = {}) {
     : `Finance visibility follows active role assignments. ${accessModeLabel()} access is active. Payments Integration is not currently reachable.`);
 }
 
-document.getElementById("refreshButton").addEventListener("click", () => refresh().catch(showError));
+// Sticky date-range bar: presets + custom range. el.dateFrom / el.dateTo stay
+// the single source of truth read by refresh().
+const rangeBar = document.getElementById("rangeBar");
+const rangeCustom = document.getElementById("rangeCustom");
+const rangeLabelEl = document.getElementById("rangeLabel");
+const isoAddDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const monthStartIso = (iso) => `${iso.slice(0, 8)}01`;
+function updateRangeLabel() {
+  if (!rangeLabelEl) return;
+  const fmt = (iso) => iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "—";
+  const from = el.dateFrom.value, to = el.dateTo.value;
+  rangeLabelEl.textContent = from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
+}
+function highlightPreset(name) {
+  rangeBar?.querySelectorAll(".range-presets button").forEach((b) => b.classList.toggle("active", b.dataset.range === name));
+  if (rangeCustom) rangeCustom.hidden = name !== "custom";
+}
+function detectPreset() {
+  const from = el.dateFrom.value, to = el.dateTo.value;
+  if (from === today && to === today) return "today";
+  if (from === isoAddDays(today, -6) && to === today) return "7d";
+  if (from === monthStartIso(today) && to === today) return "month";
+  return "custom";
+}
+function syncRangeUI() { highlightPreset(detectPreset()); updateRangeLabel(); }
+rangeBar?.addEventListener("click", async (event) => {
+  const btn = event.target.closest(".range-presets button");
+  if (!btn) return;
+  const name = btn.dataset.range;
+  if (name === "custom") { highlightPreset("custom"); return; }
+  if (name === "today") { el.dateFrom.value = today; el.dateTo.value = today; }
+  else if (name === "7d") { el.dateFrom.value = isoAddDays(today, -6); el.dateTo.value = today; }
+  else if (name === "month") { el.dateFrom.value = monthStartIso(today); el.dateTo.value = today; }
+  highlightPreset(name);
+  try { await refresh({ keepRange: true }); updateRangeLabel(); } catch (error) { showError(error); }
+});
+
+document.getElementById("refreshButton").addEventListener("click", () => refresh().then(updateRangeLabel).catch(showError));
 el.runSandboxTest.addEventListener("click", () => runSandboxTest().catch(showError));
 el.closePeriod.addEventListener("click", () => closeSelectedPeriod().catch(showError));
 el.exportCashCsv.addEventListener("click", exportCashCsv);
 el.exportAccountsCsv.addEventListener("click", exportAccountsCsv);
+el.exportEarningsCsv.addEventListener("click", exportEarnings);
 el.adjustmentForm.addEventListener("submit", (event) => {
   event.preventDefault();
   submitAdjustment().catch(showError);
@@ -737,8 +840,12 @@ performanceCsvInput?.addEventListener("change", async (event) => {
   }
 });
 
-el.dateFrom.addEventListener("change", () => refresh().catch(showError));
-el.dateTo.addEventListener("change", () => refresh().catch(showError));
+const rangeChanged = () => {
+  highlightPreset("custom");
+  refresh({ keepRange: true }).then(updateRangeLabel).catch(showError);
+};
+el.dateFrom.addEventListener("change", rangeChanged);
+el.dateTo.addEventListener("change", rangeChanged);
 function showError(error) { unlockSubmitButtons(); connection("error", "API error"); el.notice.textContent = error.message; el.notice.classList.add("error"); }
 
 function exportCashCsv() {
@@ -941,4 +1048,4 @@ async function closeSelectedPeriod() {
   await refresh();
 }
 
-refresh().catch(showError);
+refresh().then(syncRangeUI).catch(showError);

@@ -18,10 +18,23 @@
       <a href="#provisioning">Operator accounts</a>
       <a href="#exceptions">Operational exceptions</a>
     </nav>
+    <div class="range-bar" id="rangeBar">
+      <div class="range-presets segmented-actions" role="group" aria-label="Date range">
+        <button type="button" data-range="today">Today</button>
+        <button type="button" data-range="7d">7 days</button>
+        <button type="button" data-range="month">This month</button>
+        <button type="button" data-range="custom">Custom</button>
+      </div>
+      <div class="range-custom" id="rangeCustom" hidden>
+        <label>From<input id="dateFrom" type="date" /></label>
+        <label>To<input id="dateTo" type="date" /></label>
+      </div>
+      <button id="refreshButton" type="button">Refresh</button>
+      <span class="range-label" id="rangeLabel"></span>
+    </div>
     <main>
       <section id="collections" class="overview-band">
         <div><p class="eyebrow">Scoped finance view</p><h1>Collections and reconciliation status</h1><p class="subtle">The workspace is ready for Monnify events; unavailable monetary states are shown explicitly.</p></div>
-        <div class="overview-actions"><label>From<input id="dateFrom" type="date" /></label><label>To<input id="dateTo" type="date" /></label><button id="refreshButton" type="button">Refresh</button></div>
       </section>
       <section class="metrics" aria-label="Finance summary">
         <article><span>Operators in scope</span><strong id="operatorCount">0</strong></article>
@@ -61,6 +74,21 @@
               <div><span>Online hours</span><strong id="onlineHours">0.0</strong></div>
             </div>
           </article>
+        </div>
+      </section>
+
+      <section id="earnings" class="workspace-section">
+        <div class="section-heading"><div><p class="eyebrow">Per-rider daily earnings</p><h2>Gross &amp; net platform earnings by rider</h2></div><button id="exportEarningsCsv" type="button" class="secondary">Export to Excel</button></div>
+        <p class="section-intro" id="earningsContext">One row per rider per day for the selected range. <strong>Gross (GMV)</strong> is the platform ride price; <strong>Net</strong> is the rider take-home after platform commission and booking fees.</p>
+        <div class="earnings-scroll">
+          <table class="earnings-table">
+            <thead><tr>
+              <th>Date</th><th>Rider</th><th>Amoeba</th><th>Platform</th>
+              <th class="num">Trips</th><th class="num">Gross (GMV)</th><th class="num">Net</th><th class="num">Hours</th>
+            </tr></thead>
+            <tbody id="earningsRows"></tbody>
+            <tfoot id="earningsFoot"></tfoot>
+          </table>
         </div>
       </section>
 

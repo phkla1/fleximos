@@ -7,31 +7,6 @@
     <title>Fleximotion Manager Console</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
     <link rel="stylesheet" href="../role-console-assets/styles.css" />
-    <style>
-      /* Manager-console-only sticky date-range bar. Scoped to .range-bar so the
-         shared role-console stylesheet (analytics + finance) is untouched. */
-      .range-bar {
-        position: sticky;
-        top: 106px;
-        z-index: 14;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 12px;
-        padding: 9px clamp(16px, 4vw, 54px);
-        border-bottom: 1px solid var(--line);
-        background: rgba(255, 255, 255, .92);
-        backdrop-filter: blur(9px);
-      }
-      .range-bar .range-custom { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-      .range-bar .range-custom[hidden] { display: none; }
-      .range-bar .range-custom label { display: grid; gap: 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
-      .range-bar .range-label { margin-left: auto; font-size: 13px; font-weight: 750; color: var(--ink); }
-      @media (max-width: 580px) {
-        .range-bar { position: static; top: auto; }
-        .range-bar .range-label { margin-left: 0; width: 100%; }
-      }
-    </style>
   </head>
   <body>
     <header class="app-header">

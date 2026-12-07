@@ -36,7 +36,7 @@ const ids = [
   "breakevenContext", "expectedLabourCost", "netContribution", "dailyOverheads",
   "breakevenVariance", "cashOnHandNote", "cashOnHand", "upcomingPayments", "deliveryMargin", "platformMixChart",
   "amoebaComparisonChart", "updatedLabel", "amoebaPortfolio", "operatorSignals",
-  "operatorLeaderboard", "leakageSummaryChart", "leakageList", "exportAnalyticsCsv", "detailDialog", "detailTitle", "detailSummary", "detailBody"
+  "operatorLeaderboard", "leakageSummaryChart", "leakageList", "exportAnalyticsCsv", "exportEarningsCsv", "earningsRows", "earningsFoot", "earningsContext", "rangeLabel", "detailDialog", "detailTitle", "detailSummary", "detailBody"
 ];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const query = new URLSearchParams(location.search);
@@ -242,6 +242,74 @@ function exportAnalyticsCsv() {
   ]);
   const safeDate = state.operatingDate || today;
   downloadCsv(`fleximotion-analytics-${state.periodMode}-${safeDate}.csv`, headers, [...amoebaRows, ...operatorRows, ...performanceRows]);
+}
+
+// Per-rider daily earnings: one row per operator per day over the scoped range,
+// straight from the ride-platform daily records. Gross = ride_revenue_ngn (GMV),
+// Net = net_earnings_ngn (take-home after platform commission + booking fees).
+// This is the raw platform figure per the record — delivery earnings are NOT
+// folded in here (that fold-in is a headline-only concern).
+function earningsPersonName(r) { return personName(r.person_id || operatorMeta(r.operator_id).person_id || r.operator_id); }
+function earningsAmoebaName(r) { return amoebaName(r.amoeba_id || operatorMeta(r.operator_id).amoeba_id); }
+function earningsRecords() {
+  return state.performance.slice().sort((a, b) =>
+    String(b.record_date).localeCompare(String(a.record_date))
+    || earningsPersonName(a).localeCompare(earningsPersonName(b)));
+}
+function renderEarnings() {
+  const rows = earningsRecords();
+  if (el.earningsContext) el.earningsContext.textContent = rows.length
+    ? `${rows.length} rider-day rows ${state.dateFrom === state.dateTo ? `for ${state.dateFrom}` : `from ${state.dateFrom} to ${state.dateTo}`}. Gross (GMV) is the platform ride price; Net is the rider take-home after platform commission and booking fees.`
+    : `No rider earnings in the selected range.`;
+  if (!rows.length) {
+    el.earningsRows.innerHTML = `<tr><td colspan="8" class="earnings-empty">No rider earnings for this range.</td></tr>`;
+    el.earningsFoot.innerHTML = "";
+    return;
+  }
+  el.earningsRows.innerHTML = rows.map((r) => `
+    <tr>
+      <td>${escapeHtml(String(r.record_date).slice(0, 10))}</td>
+      <td>${escapeHtml(earningsPersonName(r))}</td>
+      <td>${escapeHtml(earningsAmoebaName(r))}</td>
+      <td>${escapeHtml(r.platform_display_name || r.platform || "—")}</td>
+      <td class="num">${Number(r.trips_completed || 0)}/${Number(r.trips_total || 0)}</td>
+      <td class="num">${money(r.ride_revenue_ngn)}</td>
+      <td class="num">${money(r.net_earnings_ngn)}</td>
+      <td class="num">${Number(r.hours_online || 0).toFixed(1)}</td>
+    </tr>`).join("");
+  const sum = rows.reduce((t, r) => {
+    t.gross += Number(r.ride_revenue_ngn || 0);
+    t.net += Number(r.net_earnings_ngn || 0);
+    t.trips += Number(r.trips_completed || 0);
+    t.hours += Number(r.hours_online || 0);
+    return t;
+  }, { gross: 0, net: 0, trips: 0, hours: 0 });
+  el.earningsFoot.innerHTML = `<tr>
+    <td colspan="4">Total · ${rows.length} rows</td>
+    <td class="num">${sum.trips.toLocaleString()}</td>
+    <td class="num">${money(sum.gross)}</td>
+    <td class="num">${money(sum.net)}</td>
+    <td class="num">${sum.hours.toFixed(1)}</td>
+  </tr>`;
+}
+function exportEarnings() {
+  const headers = ["Date", "Rider", "Amoeba", "Platform", "Vehicle Plate", "Trips Completed", "Trips Total", "Cash Trips", "Gross (GMV) NGN", "Net NGN", "Booking Fees NGN", "Hours Online"];
+  const rows = earningsRecords().map((r) => [
+    String(r.record_date).slice(0, 10),
+    earningsPersonName(r),
+    earningsAmoebaName(r),
+    r.platform_display_name || r.platform || "",
+    r.vehicle_plate || operatorMeta(r.operator_id).vehicle_plate || "",
+    Number(r.trips_completed || 0),
+    Number(r.trips_total || 0),
+    Number(r.cash_trips || 0),
+    Number(r.ride_revenue_ngn || 0),
+    Number(r.net_earnings_ngn || 0),
+    Number(r.booking_fees_ngn || 0),
+    Number(r.hours_online || 0)
+  ]);
+  if (!rows.length) { el.notice.textContent = "No rider earnings to export for this range."; return; }
+  downloadCsv(`rider-earnings-${state.dateFrom}_to_${state.dateTo}.csv`, headers, rows);
 }
 
 function comparisonText(current, baseline, label) {
@@ -796,6 +864,17 @@ function render() {
       <div><span class="pill ${row.critical ? "open" : "pending"}">${escapeHtml(String(row.status).replaceAll("_", " "))}</span></div>
       <div></div><div></div>
     </article>`).join("") : '<div class="empty">No leakage items are visible for this operating date.</div>';
+  renderEarnings();
+  updateRangeLabel();
+}
+
+// Sticky date-range bar label — reflects the From/To the console settled on
+// (period-mode buttons keep their own active state via syncPeriodModeButtons).
+function updateRangeLabel() {
+  if (!el.rangeLabel) return;
+  const fmt = (iso) => iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "—";
+  const from = el.dateFrom.value, to = el.dateTo.value;
+  el.rangeLabel.textContent = from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
 }
 
 function operatorComparator(a, b) {
@@ -1259,6 +1338,7 @@ document.addEventListener("click", (event) => {
 
 document.getElementById("refreshButton").addEventListener("click", () => refresh().catch(showError));
 el.exportAnalyticsCsv.addEventListener("click", exportAnalyticsCsv);
+el.exportEarningsCsv.addEventListener("click", exportEarnings);
 el.dateFrom.addEventListener("change", () => refresh().catch(showError));
 el.dateTo.addEventListener("change", () => refresh().catch(showError));
 document.addEventListener("click", (event) => {

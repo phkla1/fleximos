@@ -19,23 +19,26 @@
       <a href="#operators">Operators</a>
       <a href="#leakage">Leakage</a>
     </nav>
+    <div class="range-bar" id="rangeBar">
+      <div class="segmented-actions" aria-label="Analytics period">
+        <button type="button" data-period-mode="day">Day</button>
+        <button type="button" data-period-mode="week">Week</button>
+        <button type="button" data-period-mode="month">Month</button>
+      </div>
+      <div class="range-custom">
+        <label>From<input id="dateFrom" type="date" /></label>
+        <label>To<input id="dateTo" type="date" /></label>
+      </div>
+      <button id="refreshButton" type="button">Refresh</button>
+      <button id="exportAnalyticsCsv" type="button" class="secondary">Export CSV</button>
+      <span class="range-label" id="rangeLabel"></span>
+    </div>
     <main>
       <section id="overview" class="overview-band">
         <div>
           <p class="eyebrow">Founder / GM / Finance</p>
           <h1>Net Earnings control room</h1>
           <p class="subtle">Anomalies, growth, cash leakage and operating efficiency across assigned amoebas.</p>
-        </div>
-        <div class="overview-actions">
-          <div class="segmented-actions" aria-label="Analytics period">
-            <button type="button" data-period-mode="day">Day</button>
-            <button type="button" data-period-mode="week">Week</button>
-            <button type="button" data-period-mode="month">Month</button>
-          </div>
-          <label>From<input id="dateFrom" type="date" /></label>
-          <label>To<input id="dateTo" type="date" /></label>
-          <button id="refreshButton" type="button">Refresh</button>
-          <button id="exportAnalyticsCsv" type="button">Export CSV</button>
         </div>
       </section>
 
@@ -163,6 +166,21 @@
         <p class="section-intro">Cash shortfalls, stale data, missing operators and unresolved escalations are grouped first, with drilldown rows below.</p>
         <div id="leakageSummaryChart" class="chart-card compact-chart"></div>
         <div id="leakageList" class="data-list"></div>
+      </section>
+
+      <section id="earnings" class="workspace-section">
+        <div class="section-heading"><div><p class="eyebrow">Per-rider daily earnings</p><h2>Gross &amp; net platform earnings by rider</h2></div><button id="exportEarningsCsv" type="button" class="secondary">Export to Excel</button></div>
+        <p class="section-intro" id="earningsContext">One row per rider per day for the selected range. <strong>Gross (GMV)</strong> is the platform ride price; <strong>Net</strong> is the rider take-home after platform commission and booking fees.</p>
+        <div class="earnings-scroll">
+          <table class="earnings-table">
+            <thead><tr>
+              <th>Date</th><th>Rider</th><th>Amoeba</th><th>Platform</th>
+              <th class="num">Trips</th><th class="num">Gross (GMV)</th><th class="num">Net</th><th class="num">Hours</th>
+            </tr></thead>
+            <tbody id="earningsRows"></tbody>
+            <tfoot id="earningsFoot"></tfoot>
+          </table>
+        </div>
       </section>
     </main>
     <dialog id="detailDialog" class="wide-dialog">

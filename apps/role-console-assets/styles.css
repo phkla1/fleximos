@@ -89,6 +89,32 @@ button, a, input, select { min-height: 44px; }
 }
 .tabs a:hover { background: #e3ede4; color: var(--green-dark); }
 
+/* Sticky date-range bar (manager + finance + analytics): presets + custom range,
+   pinned just under the header+tabs stack so the range stays reachable from anywhere. */
+.range-bar {
+  position: sticky;
+  top: 106px;
+  z-index: 14;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 9px clamp(16px, 4vw, 54px);
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, .92);
+  backdrop-filter: blur(9px);
+}
+.range-bar .range-custom { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.range-bar .range-custom[hidden] { display: none; }
+.range-bar .range-custom label { display: grid; gap: 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.range-bar .range-label { margin-left: auto; font-size: 13px; font-weight: 750; color: var(--ink); }
+@media (max-width: 580px) {
+  /* Stay floating on phones too: the header + tabs remain sticky at narrow
+     widths, so the range bar pins just below them instead of scrolling away. */
+  .range-bar { gap: 8px; padding: 8px 14px; }
+  .range-bar .range-label { margin-left: 0; width: 100%; order: 5; }
+}
+
 main { padding: 30px clamp(16px, 4vw, 54px) 76px; }
 .overview-band { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
 .overview-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
@@ -252,6 +278,16 @@ button.secondary:hover { filter: none; background: #dbe6dc; box-shadow: none; }
 .att-dot.future { background: transparent; color: #c7ccca; }
 .att-absent { color: var(--red); }
 .attendance-table td { vertical-align: middle; }
+
+/* Per-rider daily earnings (gross & net) — shared by finance + analytics consoles */
+.earnings-scroll { max-height: 460px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.earnings-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.earnings-table th { position: sticky; top: 0; z-index: 1; text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 9px 11px; border-bottom: 1px solid var(--line); background: #f6f9f6; white-space: nowrap; }
+.earnings-table td { padding: 8px 11px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+.earnings-table th.num, .earnings-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.earnings-table tbody tr:hover { background: rgba(0, 0, 0, .025); }
+.earnings-table tfoot td { font-weight: 800; border-top: 2px solid var(--line); border-bottom: 0; background: #f6f9f6; position: sticky; bottom: 0; }
+.earnings-empty { text-align: center; color: var(--muted); font-style: italic; padding: 22px; }
 
 .readiness-band { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
 .readiness-panel { padding: 19px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-soft); }
