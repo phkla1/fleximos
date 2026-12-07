@@ -2,7 +2,7 @@ const KNOWN_ROLES = ["owner", "admin", "manager", "finance", "supervisor", "oper
 
 const state = {
   people: [], users: [], roleAssignments: [], amoebas: [], sites: [], serviceAccounts: [], hospitals: [], me: {},
-  contractStatuses: [], guarantors: new Map()
+  contractStatuses: [], guarantors: new Map(), operators: []
 };
 // Only an owner may assign/remove the owner role (enforced server-side too); the
 // UI hides the Owner affordance from everyone else so there's no false option.
@@ -11,6 +11,7 @@ const isOwner = () => (state.me?.roles || []).includes("owner");
 const hospitalView = { q: "", type: "", showInactive: false };
 // Which row (by id) is currently in edit mode, per section.
 const editing = { people: null, users: null, access: null, amoebas: null, sites: null };
+const expandedAmoebas = new Set();
 // Staged, unsaved edits for the row being edited (roles for users).
 let roleDraft = null;
 // Search + status filters per section.
@@ -377,6 +378,14 @@ function basedAtCell(amoebaId) {
   return `<td class="amoeba-based-at">${label}${mover}</td>`;
 }
 
+// Operators belonging to an amoeba (ops-api data), active ones first, then by status.
+function amoebaMembers(amoebaId) {
+  const rank = { active: 0, pending_activation: 1, inactive: 2, suspended: 3, archived: 4 };
+  return state.operators
+    .filter((o) => o.amoeba_id === amoebaId)
+    .sort((a, b) => (rank[a.operator_status] ?? 9) - (rank[b.operator_status] ?? 9) || personName(a.person_id).localeCompare(personName(b.person_id)));
+}
+
 function renderAmoebas() {
   const rows = state.amoebas.map((a) => ({ ...a, __status: a.status }));
   const shown = applyFilter("amoebas", rows, (a) => `${a.name} ${a.classification}`);
@@ -389,17 +398,29 @@ function renderAmoebas() {
         <td><select data-field="classification">${["operating", "shared_services", "investment"].map((v) => `<option value="${v}" ${v === a.classification ? "selected" : ""}>${v}</option>`).join("")}</select></td>
         <td><select data-field="supervisor_person_id">${supervisorOptions(a.supervisor_person_id || "")}</select></td>
         <td class="muted">—</td>
+        <td class="muted">—</td>
         <td><select data-field="status">${statusOptions("amoeba", a.status)}</select></td>
         ${actionsCell("amoebas", id, a.status, { archive: true })}</tr>`;
     }
-    return `<tr data-row="amoebas:${escapeHtml(id)}">
+    const members = amoebaMembers(id);
+    const activeN = members.filter((o) => o.operator_status === "active").length;
+    const expanded = expandedAmoebas.has(id);
+    const opsCell = members.length
+      ? `<td><button type="button" class="link-toggle" data-amoeba-members="${escapeHtml(id)}" aria-expanded="${expanded}">${members.length} operator${members.length === 1 ? "" : "s"}${activeN !== members.length ? ` <span class="muted">(${activeN} active)</span>` : ""} <span class="chevron">${expanded ? "▾" : "▸"}</span></button></td>`
+      : `<td><span class="muted">none</span></td>`;
+    const mainRow = `<tr data-row="amoebas:${escapeHtml(id)}">
       <td><strong>${escapeHtml(a.name)}</strong></td>
       <td>${escapeHtml(String(a.classification).replaceAll("_", " "))}</td>
       <td>${escapeHtml(a.supervisor_person_id ? personName(a.supervisor_person_id) : "Unassigned")}</td>
       ${basedAtCell(id)}
+      ${opsCell}
       <td>${statusPill(a.status)}</td>
       ${actionsCell("amoebas", id, a.status, { archive: true })}</tr>`;
-  }).join("") : `<tr><td colspan="6" class="empty">No amoebas match this view.</td></tr>`;
+    if (!expanded || !members.length) return mainRow;
+    const chips = members.map((o) => `<span class="member-chip member-${escapeHtml(o.operator_status)}"><span class="member-dot"></span>${escapeHtml(personName(o.person_id))}<small>${escapeHtml(String(o.operator_status).replaceAll("_", " "))}</small></span>`).join("");
+    const memberRow = `<tr class="member-row"><td></td><td colspan="6"><div class="member-list">${chips}</div></td></tr>`;
+    return mainRow + memberRow;
+  }).join("") : `<tr><td colspan="7" class="empty">No amoebas match this view.</td></tr>`;
 }
 
 function renderSites() {
@@ -510,12 +531,14 @@ async function refresh() {
       opsApi("/ops/v1/contract-statuses").catch(() => ({ data: [] })),
       opsApi("/ops/v1/contract-templates").catch(() => ({ data: [] })),
       opsApi("/ops/v1/guarantor-status").catch(() => ({ data: [] })),
+      opsApi("/ops/v1/operators").catch(() => ({ data: [] })),
       api("/identity/v1/me").catch(() => ({}))
     ]);
     state.people = people.data; state.users = users.data; state.roleAssignments = roleAssignments.data;
     state.amoebas = amoebas.data; state.sites = sites.data; state.serviceAccounts = serviceAccounts.data;
     state.contractStatuses = contractStatuses.data || []; state.templates = templates.data || [];
     state.guarantors = new Map((guarantors.data || []).map((g) => [g.person_id, g]));
+    state.operators = operators.data || [];
     state.me = me || {};
     render();
     setConnection(true, "Connected");
@@ -1184,6 +1207,9 @@ els.confirmDialog.addEventListener("close", async () => {
 document.addEventListener("click", async (event) => {
   const copy = event.target.closest("[data-copy-id]");
   if (copy) { navigator.clipboard?.writeText(copy.dataset.copyId).then(() => setNotice(`Copied ${copy.dataset.copyId}`)).catch(() => {}); return; }
+
+  const members = event.target.closest("[data-amoeba-members]");
+  if (members) { const aid = members.dataset.amoebaMembers; if (expandedAmoebas.has(aid)) expandedAmoebas.delete(aid); else expandedAmoebas.add(aid); renderAmoebas(); return; }
 
   const edit = event.target.closest("[data-edit]");
   if (edit) { editing[edit.dataset.edit] = edit.dataset.id; roleDraft = null; if (edit.dataset.edit === "users") roleDraft = [...(state.users.find((u) => u.user_id === edit.dataset.id)?.roles || [])]; renderSection(edit.dataset.edit); return; }

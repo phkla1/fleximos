@@ -200,6 +200,20 @@ dialog::backdrop { background: rgba(7, 46, 35, .34); }
 .site-amoebas .chip-x:hover { color: #000; }
 .site-amoebas .amoeba-share-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .site-amoebas .amoeba-share-row select { font-size: 12px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 7px; }
+
+/* Amoeba → operators expander */
+.link-toggle { border: 0; background: transparent; padding: 0; font: inherit; color: var(--green-dark); font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.link-toggle:hover { text-decoration: underline; }
+.link-toggle .chevron { font-size: 10px; color: var(--muted); text-decoration: none; }
+.link-toggle .muted { font-weight: 600; }
+tr.member-row > td { padding-top: 2px; padding-bottom: 12px; background: #f6f9f6; border-bottom: 1px solid var(--line); }
+.member-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.member-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px 3px 9px; font-size: 12px; font-weight: 700; color: var(--green-deep); }
+.member-chip small { color: var(--muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; }
+.member-chip .member-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.member-chip.member-active .member-dot { background: var(--green); }
+.member-chip.member-pending_activation .member-dot { background: #c98a1b; }
+.member-chip.member-suspended .member-dot { background: var(--red); }
 button.ghost.tiny { padding: 4px 10px; font-size: 11px; }
 
 /* On-time attendance: soft-cap flag on the supervisor report */
