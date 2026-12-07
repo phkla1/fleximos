@@ -26,6 +26,7 @@
           <a href="#sites"><span class="nav-ic">📍</span>Sites</a>
           <p class="nav-group">Compensation</p>
           <a href="#flexi-points"><span class="nav-ic">★</span>Flexi Points</a>
+          <a href="#attendance"><span class="nav-ic">⏰</span>Attendance</a>
           <p class="nav-group">Onboarding</p>
           <a href="#contract-templates"><span class="nav-ic">📄</span>Contract templates</a>
           <p class="nav-group">Benefits</p>
@@ -293,6 +294,48 @@
               <button type="submit">Save programme</button>
             </form>
           </details>
+        </section>
+
+        <!-- ============ ATTENDANCE ============ -->
+        <section id="attendance" class="panel view">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Compensation</p><h2>On-time attendance</h2></div>
+            <div class="panel-heading-actions">
+              <span id="attendanceConn" class="subtle"></span>
+              <button type="button" id="attendancePolicyEditBtn" class="ghost">Edit the policy</button>
+            </div>
+          </div>
+          <p class="panel-intro">On-time attendance is a <strong>compensation input</strong>. A check-in at or before the cutoff is <strong>on-time</strong>; a later one is <strong>late</strong> unless a supervisor <strong>excuses</strong> it (with a reason), which restores it to on-time for pay. Because an excuse fully restores the bonus, a supervisor who excuses too freely is flagged against the <strong>soft cap</strong> below — visible to managers, operations admin and HR. Policy is org-wide and effective-dated: changing it never rewrites already-stamped history.</p>
+          <div id="attendancePolicySummary" class="fp-summary"></div>
+          <form id="attendancePolicyForm" class="create-form att-policy-form" hidden>
+            <label>Latest on-time check-in<input name="cutoff" type="time" value="08:30" required /></label>
+            <label>Excuse-rate soft cap (%)<input name="soft_cap_pct" type="number" min="0" max="100" step="1" value="30" required /></label>
+            <label>Effective from<input name="effective_from" type="date" /><small class="form-hint">Blank = today. A new date adds a policy version; history keeps its old cutoff.</small></label>
+            <button type="submit">Save policy</button>
+          </form>
+
+          <div class="panel-heading" style="margin-top:18px">
+            <div><p class="eyebrow">Reporting</p><h3 style="margin:0">Attendance report</h3></div>
+          </div>
+          <div class="import-controls">
+            <label class="import-file" style="flex:0 0 auto">From<input id="attendanceFrom" type="date" /></label>
+            <label class="import-file" style="flex:0 0 auto">To<input id="attendanceTo" type="date" /></label>
+            <button type="button" id="attendanceReportBtn">Load report</button>
+          </div>
+          <h4 style="margin:14px 0 6px">By supervisor</h4>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Supervisor</th><th>Check-ins</th><th>On-time %</th><th>Excused-late %</th><th>Excuse rate</th></tr></thead>
+              <tbody id="attendanceSupervisorRows"><tr><td colspan="5" class="empty">Load the report to see on-time performance.</td></tr></tbody>
+            </table>
+          </div>
+          <h4 style="margin:14px 0 6px">By operator</h4>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Operator</th><th>Check-ins</th><th>On-time %</th><th>Excused-late %</th></tr></thead>
+              <tbody id="attendanceReportRows"><tr><td colspan="4" class="empty">Load the report to see on-time performance.</td></tr></tbody>
+            </table>
+          </div>
         </section>
 
         <!-- ============ HMO FACILITIES ============ -->

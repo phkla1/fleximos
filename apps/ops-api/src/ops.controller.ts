@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UnauthorizedException
@@ -1663,6 +1664,42 @@ export class OpsController {
     const visible = await this.attendance.listCheckins({}, this.identity.dataScope(actor));
     if (!visible.some((checkin: any) => checkin.checkin_id === checkinId)) throw new UnauthorizedException("Check-in is outside your Ops scope.");
     return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.attendance.decideCheckin(checkinId, body, actor.person_id));
+  }
+
+  @ApiTags("Attendance")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Current + historical attendance policy (on-time cutoff, excuse-rate soft cap) and excuse reason codes" })
+  @Get("ops/v1/attendance-policy")
+  async getAttendancePolicy(@Req() req: Request) {
+    await this.auth(req);
+    return this.attendance.listAttendancePolicy();
+  }
+
+  @ApiTags("Attendance")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "HR sets the on-time cutoff and excuse-rate soft cap (effective-dated; never rewrites stamped history)" })
+  @Put("ops/v1/attendance-policy")
+  async setAttendancePolicy(@Req() req: Request, @Headers("idempotency-key") rawKey: string | undefined, @Body() body: Record<string, unknown>) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.attendance.setAttendancePolicy(body, actor.person_id));
+  }
+
+  @ApiTags("Attendance")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Per-operator on-time summary (total, on-time %, excused-late %) + per-supervisor excuse rate with soft-cap flags" })
+  @Get("ops/v1/attendance-summary")
+  async attendanceSummary(
+    @Req() req: Request,
+    @Query("date_from") dateFrom?: string,
+    @Query("date_to") dateTo?: string,
+    @Query("amoeba_id") amoebaId?: string
+  ) {
+    const actor = await this.auth(req);
+    return this.attendance.attendanceSummary(
+      { date_from: dateFrom, date_to: dateTo, amoeba_id: amoebaId },
+      this.identity.dataScope(actor)
+    );
   }
 
   @ApiTags("Audit")

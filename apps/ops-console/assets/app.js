@@ -1590,6 +1590,9 @@ function renderAttendance() {
   const operators = (state.operators || [])
     .filter((operator) => operator.operator_status === "active")
     .sort((a, b) => personName(a.person_id).localeCompare(personName(b.person_id)));
+  // On-time figures per rider (comp input), from the scoped attendance summary.
+  const onTimeByOp = new Map(((state.attendanceSummary && state.attendanceSummary.operators) || []).map((o) => [o.operator_id, o]));
+  const pctCell = (value) => (value === null || value === undefined ? `<span class="subtle">—</span>` : `${value}%`);
   let totalPresent = 0, totalAbsent = 0;
   const rows = operators.map((operator) => {
     const cells = dates.map((date) => {
@@ -1604,16 +1607,43 @@ function renderAttendance() {
     const present = cells.filter((cell) => ["present", "pending", "offsite"].includes(cell.status)).length;
     const absent = cells.filter((cell) => cell.status === "absent").length;
     totalPresent += present; totalAbsent += absent;
+    const ot = onTimeByOp.get(operator.operator_id);
     return `<tr>
       <td>${escapeHtml(personName(operator.person_id))}</td>
+      <td>${ot ? pctCell(ot.on_time_pct) : `<span class="subtle">—</span>`}</td>
+      <td>${ot ? pctCell(ot.excused_late_pct) : `<span class="subtle">—</span>`}</td>
       <td><strong>${present}</strong></td>
       <td>${absent ? `<strong class="att-absent">${absent}</strong>` : "0"}</td>
       <td><span class="att-strip">${cells.map((cell) => `<span class="att-dot ${cell.status}" title="${escapeHtml(`${cell.date}: ${cell.status}`)}">${ATT_MARK[cell.status]}</span>`).join("")}</span></td>
     </tr>`;
   });
-  el.attendanceRows.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="4" class="empty">No active riders in your scope.</td></tr>`;
-  if (el.attendanceSummary) el.attendanceSummary.textContent = `${operators.length} riders · ${dates.length} day${dates.length === 1 ? "" : "s"} · ${totalPresent} present · ${totalAbsent} absent`;
+  el.attendanceRows.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="6" class="empty">No active riders in your scope.</td></tr>`;
+  if (el.attendanceSummary) {
+    // On-time signal for the selected range (comp input). The summary endpoint is
+    // already scoped to this supervisor's operators, so supervisors[0] is "us".
+    const sum = state.attendanceSummary;
+    const mine = sum && sum.supervisors && sum.supervisors[0];
+    let onTimeBit = "";
+    if (mine && mine.on_time_pct !== null) {
+      const cap = sum.soft_cap !== null && sum.soft_cap !== undefined ? ` (cap ${Math.round(sum.soft_cap * 100)}%)` : "";
+      const flag = mine.over_soft_cap ? " ⚠" : "";
+      onTimeBit = ` · on-time ${mine.on_time_pct}%`
+        + (mine.excused_late_pct ? ` · excused-late ${mine.excused_late_pct}%` : "")
+        + (mine.excuse_rate !== null ? ` · your excuse rate ${Math.round(mine.excuse_rate * 100)}%${cap}${flag}` : "");
+    }
+    el.attendanceSummary.textContent = `${operators.length} riders · ${dates.length} day${dates.length === 1 ? "" : "s"} · ${totalPresent} present · ${totalAbsent} absent${onTimeBit}`;
+  }
 }
+
+const ATT_REASON_LABELS = {
+  illness: "Illness",
+  vehicle_breakdown: "Vehicle breakdown",
+  sanctioned_errand: "Sanctioned errand",
+  approved_leave: "Approved leave",
+  gps_network_failure: "GPS / network failure",
+  other: "Other (see note)"
+};
+function reasonLabel(code) { return ATT_REASON_LABELS[code] || code; }
 
 function renderCheckinApprovals() {
   if (!el.checkinApprovals) return;
@@ -1621,36 +1651,71 @@ function renderCheckinApprovals() {
   const pending = checkins.filter((checkin) => checkin.status === "pending");
   const approved = checkins.filter((checkin) => checkin.status === "approved").length;
   if (!checkins.length) { el.checkinApprovals.innerHTML = ""; return; }
+  const reasonCodes = (state.attendancePolicy && state.attendancePolicy.reason_codes) || Object.keys(ATT_REASON_LABELS);
   el.checkinApprovals.innerHTML = `
     <div class="checkin-approvals-head">
       <strong>Check-ins</strong>
       <span class="subtle">${pending.length} awaiting you · ${approved} approved today</span>
     </div>
-    ${pending.length ? pending.map((checkin) => `
-      <div class="checkin-approval-row">
+    ${pending.length ? pending.map((checkin) => {
+      // on_time null = no cutoff in force for that date → no late/excuse UI.
+      const late = checkin.on_time === false;
+      const badge = late
+        ? `<span class="att-late-badge">Late${checkin.lateness_minutes ? ` ${checkin.lateness_minutes}m` : ""}</span>`
+        : (checkin.on_time === true ? `<span class="att-ontime-badge">On time</span>` : "");
+      return `
+      <div class="checkin-approval-row" data-checkin-row="${escapeHtml(checkin.checkin_id)}">
         <div class="checkin-approval-who">
           <strong>${escapeHtml(personName(checkin.person_id))}</strong>
-          <small>${timeOf(checkin.requested_at)} · ${checkinFence(checkin)}</small>
+          <small>${timeOf(checkin.requested_at)} · ${checkinFence(checkin)} ${badge}</small>
         </div>
+        ${late ? `
+        <div class="checkin-excuse">
+          <select class="checkin-excuse-reason" aria-label="Excuse reason">
+            <option value="">Record as late (no excuse)</option>
+            ${reasonCodes.map((code) => `<option value="${escapeHtml(code)}">Excuse: ${escapeHtml(reasonLabel(code))}</option>`).join("")}
+          </select>
+          <input type="text" class="checkin-excuse-note" placeholder="Note (required to excuse)" />
+        </div>` : ""}
         <div class="checkin-approval-actions">
           <button type="button" class="linklike" data-reject-checkin="${escapeHtml(checkin.checkin_id)}">Reject</button>
           <button type="button" class="primary" data-approve-checkin="${escapeHtml(checkin.checkin_id)}">Approve</button>
         </div>
-      </div>`).join("") : `<div class="checkin-approval-clear">All check-ins handled ✓</div>`}`;
+      </div>`;
+    }).join("") : `<div class="checkin-approval-clear">All check-ins handled ✓</div>`}`;
 }
 
-async function decideCheckin(checkinId, decision) {
+async function decideCheckin(checkinId, decision, excuse) {
   try {
+    const payload = { decision };
+    if (decision === "approve" && excuse && excuse.reason_code) payload.excuse = excuse;
     await ops(`/ops/v1/checkins/${checkinId}/decision`, {
       method: "POST",
       headers: { "Idempotency-Key": key("checkin-decision") },
-      body: JSON.stringify({ decision })
+      body: JSON.stringify(payload)
     });
-    setNotice(decision === "approve" ? "Check-in approved." : "Check-in rejected.");
+    setNotice(
+      decision !== "approve" ? "Check-in rejected."
+        : payload.excuse ? "Late check-in approved and excused (counts on-time)."
+        : "Check-in approved."
+    );
     await refresh().catch(showError);
   } catch (error) {
     showError(error);
   }
+}
+
+// Read any excuse the supervisor filled on a late check-in's row.
+function excuseFromRow(checkinId) {
+  const row = document.querySelector(`[data-checkin-row="${CSS.escape(checkinId)}"]`);
+  if (!row) return null;
+  const reason = row.querySelector(".checkin-excuse-reason");
+  const note = row.querySelector(".checkin-excuse-note");
+  const reasonCode = reason && reason.value ? reason.value : "";
+  if (!reasonCode) return null;
+  const noteText = note && note.value ? note.value.trim() : "";
+  if (!noteText) { setNotice("A note is required to excuse a late check-in."); return "INVALID"; }
+  return { reason_code: reasonCode, note: noteText };
 }
 
 /* ---------- Speedaf import ---------- */
@@ -1896,7 +1961,11 @@ if (el.mapperResult) el.mapperResult.addEventListener("click", (event) => {
 if (el.checkinApprovals) el.checkinApprovals.addEventListener("click", (event) => {
   const approve = event.target.closest("[data-approve-checkin]");
   const reject = event.target.closest("[data-reject-checkin]");
-  if (approve) decideCheckin(approve.dataset.approveCheckin, "approve");
+  if (approve) {
+    const excuse = excuseFromRow(approve.dataset.approveCheckin);
+    if (excuse === "INVALID") return; // note missing — don't submit a half-excuse
+    decideCheckin(approve.dataset.approveCheckin, "approve", excuse);
+  }
   if (reject) decideCheckin(reject.dataset.rejectCheckin, "reject");
 });
 
@@ -2041,7 +2110,7 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
   el.dateTo.value = dateTo;
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
   const operatingDate = dateTo;
-  const [teamBoard, pacing, alerts, fuelIssues, mileageReconciliations, incidents, inspections, compliance, maintenance, vehicles, closeouts, deliveryBatches, deliveryAssignments, deliveryExceptions, deliveryCustomers, revenueSources, deliveryStops, deliverySummary, vehiclePositions, integrationStatus, attendanceCheckins, leaderboardPage, topAwards, modeDeviations] = await Promise.all([
+  const [teamBoard, pacing, alerts, fuelIssues, mileageReconciliations, incidents, inspections, compliance, maintenance, vehicles, closeouts, deliveryBatches, deliveryAssignments, deliveryExceptions, deliveryCustomers, revenueSources, deliveryStops, deliverySummary, vehiclePositions, integrationStatus, attendanceCheckins, leaderboardPage, topAwards, modeDeviations, attendancePolicy, attendanceSummary] = await Promise.all([
     ops(`/ops/v1/team-board?${range}`),
     ops(`/ops/v1/pacing?record_date=${operatingDate}`).catch(() => ({ data: [] })),
     ops(`/ops/v1/alerts?${range}`),
@@ -2065,7 +2134,9 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     ops(`/ops/v1/checkins?${range}`).catch(() => ({ data: [] })),
     ops(`/ops/v1/leaderboard?period_start=${operatingDate}&period_end=${operatingDate}`).catch(() => null),
     ops(`/ops/v1/top-performer/awards?record_date=${operatingDate}`).catch(() => ({ data: [] })),
-    ops(`/ops/v1/onboarding/mode-deviations?record_date=${operatingDate}`).catch(() => ({ data: [] }))
+    ops(`/ops/v1/onboarding/mode-deviations?record_date=${operatingDate}`).catch(() => ({ data: [] })),
+    ops("/ops/v1/attendance-policy").catch(() => null),
+    ops(`/ops/v1/attendance-summary?${range}`).catch(() => null)
   ]);
   const assignedAmoebas = new Set(assigned.map((operator) => operator.amoeba_id));
   const scopedVehicles = vehicles.data.filter((vehicle) => vehicle.status === "active" && assignedAmoebas.has(vehicle.amoeba_id));
@@ -2120,6 +2191,8 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
         (row.supervisor_person_id && row.supervisor_person_id === actorPersonId)
         || assignedAmoebas.has(row.amoeba_id))
     },
+    attendancePolicy,
+    attendanceSummary,
     operatingDate,
     dateFrom,
     dateTo

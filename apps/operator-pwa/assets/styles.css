@@ -338,3 +338,7 @@ dialog::backdrop { background: rgba(14, 34, 28, .45); backdrop-filter: blur(2px)
 .sos-push { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius, 14px); background: var(--surface, #fff); }
 .sos-push-label { font-weight: 750; font-size: 13.5px; }
 .sos-push-status { font-size: 12.5px; color: var(--muted); flex: 1 1 100%; }
+
+/* On-time attendance: month-to-date on-time % on the check-in card */
+.checkin-ontime-month { display: block; margin-top: 6px; font-size: 12.5px; opacity: 0.85; }
+.checkin-ontime-month strong { font-weight: 700; }

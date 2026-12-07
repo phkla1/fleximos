@@ -1268,6 +1268,40 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       UPDATE ops_operators SET contract_stage = 'grandfathered'
         WHERE operator_status = 'active' AND contract_stage IS NULL;
 
+      -- On-time attendance (compensation input). The cutoff + soft cap are HR
+      -- policy (ops_attendance_policy, effective-dated below). on_time is stamped
+      -- once at check-in against the cutoff in force for that date and never
+      -- recomputed, so a later policy change can't rewrite history. Pre-cutoff
+      -- rows stay on_time NULL and are excluded from on-time %. late_excused lets
+      -- a supervisor restore a late check-in to on-time-for-pay with a reason.
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS on_time BOOLEAN;
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS cutoff_minute_applied INTEGER;
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS lateness_minutes INTEGER;
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS late_excused BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS excuse_reason_code TEXT;
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS excuse_note TEXT;
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS excused_by_person_id TEXT;
+      ALTER TABLE ops_operator_checkins ADD COLUMN IF NOT EXISTS excused_at TIMESTAMPTZ;
+
+      -- Org-wide attendance policy, effective-dated (one row per effective_from).
+      -- cutoff_minute = latest on-time check-in, minutes since Lagos midnight.
+      -- excuse_rate_soft_cap = supervisor excused-late/late ratio above which the
+      -- supervisor is flagged (non-blocking). HR-managed in hr-admin-console.
+      CREATE TABLE IF NOT EXISTS ops_attendance_policy (
+        policy_id TEXT PRIMARY KEY,
+        cutoff_minute INTEGER NOT NULL,
+        excuse_rate_soft_cap NUMERIC(4, 3) NOT NULL DEFAULT 0.300,
+        effective_from DATE NOT NULL,
+        set_by_person_id TEXT,
+        created_at TIMESTAMPTZ NOT NULL,
+        UNIQUE(effective_from)
+      );
+      -- Seed: 08:30 cutoff (510), 30% soft cap, effective from the project epoch so
+      -- every existing and future check-in has a policy in force.
+      INSERT INTO ops_attendance_policy (policy_id, cutoff_minute, excuse_rate_soft_cap, effective_from, set_by_person_id, created_at)
+        VALUES ('attpol_seed_0001', 510, 0.300, '2026-01-01', NULL, now())
+        ON CONFLICT (effective_from) DO NOTHING;
+
       -- Versioned contract masters (rider/driver), system-admin managed. The master
       -- file lives in Seafile under "operator contracts/templates"; body holds the
       -- text with {{merge}} placeholders. At most one active version per class.

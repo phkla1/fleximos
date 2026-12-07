@@ -700,7 +700,23 @@ function renderAttendance() {
     </tr>`;
   });
   el.attendanceRows.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="5" class="empty">No active operators in scope.</td></tr>`;
-  if (el.attendanceSummary) el.attendanceSummary.textContent = `${operators.length} operators · ${dates.length} day${dates.length === 1 ? "" : "s"} · ${totalPresent} present · ${totalAbsent} absent`;
+  if (el.attendanceSummary) {
+    let bit = `${operators.length} operators · ${dates.length} day${dates.length === 1 ? "" : "s"} · ${totalPresent} present · ${totalAbsent} absent`;
+    const sum = state.attendanceSummary;
+    if (sum && sum.supervisors && sum.supervisors.length) {
+      const flagged = sum.supervisors.filter((s) => s.over_soft_cap);
+      const names = flagged.map((s) => personName(s.supervisor_person_id) || "Unassigned").join(", ");
+      const cap = sum.soft_cap !== null && sum.soft_cap !== undefined ? Math.round(sum.soft_cap * 100) : null;
+      // Scope-wide on-time %: weight each supervisor roll-up by its check-ins.
+      const tot = sum.supervisors.reduce((a, s) => a + s.total, 0);
+      const onT = sum.supervisors.reduce((a, s) => a + (s.on_time_pct || 0) / 100 * s.total, 0);
+      if (tot > 0) bit += ` · on-time ${Math.round(onT / tot * 1000) / 10}%`;
+      bit += flagged.length
+        ? ` · ⚠ ${flagged.length} supervisor${flagged.length === 1 ? "" : "s"} over excuse cap${cap !== null ? ` (${cap}%)` : ""}: ${names}`
+        : (cap !== null ? ` · no supervisor over the ${cap}% excuse cap` : "");
+    }
+    el.attendanceSummary.textContent = bit;
+  }
 }
 
 async function loadPnlAndLeaderboard() {
@@ -764,7 +780,7 @@ async function refresh({ allowClamp = false } = {}) {
     state.amoebas.map((amoeba) => `<option value="${escapeHtml(amoeba.amoeba_id)}">${escapeHtml(amoeba.name)}</option>`).join("");
 
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
-  const [board, alerts, reports, escalations, vehiclePositions, controlActions, integrationStatus, deliveryBatches, deliveryExceptions, checkins, awardsRes, deviationsRes] = await Promise.all([
+  const [board, alerts, reports, escalations, vehiclePositions, controlActions, integrationStatus, deliveryBatches, deliveryExceptions, checkins, awardsRes, deviationsRes, attendanceSummaryRes] = await Promise.all([
     ops(`/ops/v1/team-board?${range}`), ops(`/ops/v1/alerts?${range}`),
     ops(`/ops/v1/daily-reports?${range}`), ops("/ops/v1/escalations"),
     ops("/ops/v1/vehicle-positions").catch(() => ({ positions: [], no_feed: [] })),
@@ -774,7 +790,8 @@ async function refresh({ allowClamp = false } = {}) {
     ops("/ops/v1/delivery-exceptions?status=open").catch(() => ({ data: [] })),
     ops(`/ops/v1/checkins?${range}`).catch(() => ({ data: [] })),
     ops(`/ops/v1/top-performer/awards?${range}`).catch(() => ({ data: [], total_payable_ngn: 0 })),
-    ops(`/ops/v1/onboarding/mode-deviations?record_date=${dateTo}`).catch(() => ({ data: [] }))
+    ops(`/ops/v1/onboarding/mode-deviations?record_date=${dateTo}`).catch(() => ({ data: [] })),
+    ops(`/ops/v1/attendance-summary?${range}`).catch(() => null)
   ]);
   Object.assign(state, {
     board: board.data, alerts: alerts.data, reports: reports.data, escalations,
@@ -783,7 +800,8 @@ async function refresh({ allowClamp = false } = {}) {
     checkins: checkins.data || [],
     integrationStatus: integrationStatus.integrations || [],
     topAwards: awardsRes.data || [], bonusPayable: Number(awardsRes.total_payable_ngn || 0),
-    deviations: deviationsRes.data || []
+    deviations: deviationsRes.data || [],
+    attendanceSummary: attendanceSummaryRes
   });
   await loadPnlAndLeaderboard();
   render();

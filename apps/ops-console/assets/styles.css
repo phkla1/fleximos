@@ -620,3 +620,11 @@ dialog::backdrop { background: rgba(14, 34, 28, .45); backdrop-filter: blur(2px)
 .tp-award strong, .tp-dev strong { flex: 0 0 auto; }
 .tp-award span, .tp-dev span { color: var(--muted); font-size: 12.5px; }
 .tp-award b { color: var(--ink); }
+
+/* On-time attendance: late/on-time badges + inline excuse control on the check-in queue */
+.att-late-badge { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #7a2e12; color: #ffd9c7; font-size: 11.5px; font-weight: 600; }
+.att-ontime-badge { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #14402a; color: #b7f0cf; font-size: 11.5px; font-weight: 600; }
+.checkin-excuse { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.checkin-excuse .checkin-excuse-reason,
+.checkin-excuse .checkin-excuse-note { padding: 6px 8px; border: 1px solid var(--line, #2a3a34); border-radius: 8px; background: var(--card, #0f1a16); color: var(--ink, #e7efea); font-size: 13px; }
+.checkin-excuse .checkin-excuse-note { flex: 1 1 180px; min-width: 0; }

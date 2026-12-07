@@ -201,3 +201,21 @@ dialog::backdrop { background: rgba(7, 46, 35, .34); }
 .site-amoebas .amoeba-share-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .site-amoebas .amoeba-share-row select { font-size: 12px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 7px; }
 button.ghost.tiny { padding: 4px 10px; font-size: 11px; }
+
+/* On-time attendance: soft-cap flag on the supervisor report */
+.att-flag { color: #ffb4a2; font-weight: 600; font-size: 12px; }
+tr.att-over-cap td { background: rgba(122, 46, 18, 0.18); }
+
+/* Attendance policy: edit button beside the heading */
+.panel-heading-actions { display: flex; align-items: center; gap: 10px; }
+
+/* Attendance policy editor: a tidy 3-up row with the save button below,
+   instead of inheriting the 9-field Flexi Points grid. */
+.att-policy-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; margin-top: 12px; }
+/* A grid display overrides the HTML `hidden` attribute, so restore it explicitly
+   — otherwise the editor shows alongside the read-only cards ("two areas"). */
+.att-policy-form[hidden] { display: none; }
+.att-policy-form label { display: flex; flex-direction: column; gap: 6px; }
+.att-policy-form .form-hint { margin-top: 2px; }
+.att-policy-form button[type="submit"] { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 680px) { .att-policy-form { grid-template-columns: 1fr; } }

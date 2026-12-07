@@ -432,7 +432,7 @@ function buildAttendance(checkins, operators, dates, todayStr) {
     };
   });
 }
-function renderAttendance(checkins, { fromEl, toEl, amoebaEl, rowsEl, summaryEl }) {
+function renderAttendance(checkins, { fromEl, toEl, amoebaEl, rowsEl, summaryEl, summary }) {
   const from = fromEl.value, to = toEl.value;
   const dates = enumerateDates(from, to);
   const selectedAmoeba = amoebaEl.value;
@@ -453,7 +453,20 @@ function renderAttendance(checkins, { fromEl, toEl, amoebaEl, rowsEl, summaryEl 
   if (summaryEl) {
     const totalPresent = rows.reduce((sum, row) => sum + row.present, 0);
     const totalAbsent = rows.reduce((sum, row) => sum + row.absent, 0);
-    summaryEl.textContent = `${operators.length} operators · ${dates.length} day${dates.length === 1 ? "" : "s"} · ${totalPresent} present · ${totalAbsent} absent`;
+    let bit = `${operators.length} operators · ${dates.length} day${dates.length === 1 ? "" : "s"} · ${totalPresent} present · ${totalAbsent} absent`;
+    if (summary && summary.supervisors && summary.supervisors.length) {
+      const sups = summary.supervisors; // amoeba filter already applied server-side
+      const flagged = sups.filter((s) => s.over_soft_cap);
+      const names = flagged.map((s) => nameForPerson(s.supervisor_person_id) || "Unassigned").join(", ");
+      const cap = summary.soft_cap !== null && summary.soft_cap !== undefined ? Math.round(summary.soft_cap * 100) : null;
+      const tot = sups.reduce((a, s) => a + s.total, 0);
+      const onT = sups.reduce((a, s) => a + (s.on_time_pct || 0) / 100 * s.total, 0);
+      if (tot > 0) bit += ` · on-time ${Math.round(onT / tot * 1000) / 10}%`;
+      bit += flagged.length
+        ? ` · ⚠ ${flagged.length} supervisor${flagged.length === 1 ? "" : "s"} over excuse cap${cap !== null ? ` (${cap}%)` : ""}: ${names}`
+        : (cap !== null ? ` · no supervisor over the ${cap}% excuse cap` : "");
+    }
+    summaryEl.textContent = bit;
   }
 }
 async function loadAttendance() {
@@ -462,10 +475,14 @@ async function loadAttendance() {
   let to = el.attTo.value || from;
   if (from > to) [from, to] = [to, from];
   el.attFrom.value = from; el.attTo.value = to;
+  const amoebaQ = el.attAmoeba && el.attAmoeba.value ? `&amoeba_id=${encodeURIComponent(el.attAmoeba.value)}` : "";
   try {
-    const result = await ops(`/ops/v1/checkins?date_from=${from}&date_to=${to}`).catch(() => ({ data: [] }));
+    const [result, summary] = await Promise.all([
+      ops(`/ops/v1/checkins?date_from=${from}&date_to=${to}`).catch(() => ({ data: [] })),
+      ops(`/ops/v1/attendance-summary?date_from=${from}&date_to=${to}${amoebaQ}`).catch(() => null)
+    ]);
     renderAttendance(result.data || [], {
-      fromEl: el.attFrom, toEl: el.attTo, amoebaEl: el.attAmoeba, rowsEl: el.attendanceRows, summaryEl: el.attendanceSummary
+      fromEl: el.attFrom, toEl: el.attTo, amoebaEl: el.attAmoeba, rowsEl: el.attendanceRows, summaryEl: el.attendanceSummary, summary
     });
   } catch (error) { showError(error); }
 }

@@ -320,6 +320,7 @@ function renderTimeline() {
 
 /* ---------- daily check-in (GPS + supervisor confirmation) ---------- */
 let currentCheckin = null;
+let attendanceOnTimePct = null; // month-to-date, this operator
 
 function fenceText(checkin) {
   if (checkin.geofence_ok === true) return `At ${escapeHtml(checkin.matched_site_name || "an approved site")}`;
@@ -327,17 +328,35 @@ function fenceText(checkin) {
   return "Location recorded";
 }
 
+// Today's on-time standing, shown to the rider so they know where they stand on
+// the attendance part of their pay. on_time null = no cutoff set → show nothing.
+function timelinessText(checkin) {
+  if (checkin.on_time === true) return "On time ✓";
+  if (checkin.on_time === false) {
+    return checkin.late_excused ? "Late · excused (counts on time)" : `Late${checkin.lateness_minutes ? ` by ${checkin.lateness_minutes}m` : ""}`;
+  }
+  return "";
+}
+
+function monthlyOnTimeLine() {
+  if (attendanceOnTimePct === null || attendanceOnTimePct === undefined) return "";
+  return `<span class="checkin-ontime-month">On time this month: <strong>${attendanceOnTimePct}%</strong></span>`;
+}
+
 function renderCheckin() {
   const checkin = currentCheckin;
   if (checkin && checkin.status === "approved") {
     el.checkinCard.className = "checkin-card approved";
+    const tl = timelinessText(checkin);
     el.checkinCard.innerHTML = `<div class="checkin-status"><strong>✓ Checked in</strong>
-      <span>Approved${checkin.matched_site_name ? ` · ${escapeHtml(checkin.matched_site_name)}` : ""} · ${timeOf(checkin.decided_at || checkin.requested_at)}</span></div>`;
+      <span>Approved${checkin.matched_site_name ? ` · ${escapeHtml(checkin.matched_site_name)}` : ""} · ${timeOf(checkin.decided_at || checkin.requested_at)}${tl ? ` · ${tl}` : ""}</span></div>
+      ${monthlyOnTimeLine()}`;
     return;
   }
   if (checkin && checkin.status === "pending") {
     el.checkinCard.className = "checkin-card pending";
-    el.checkinCard.innerHTML = `<div class="checkin-status"><strong>⏳ Waiting for supervisor</strong><span>${fenceText(checkin)}</span></div>
+    const tl = timelinessText(checkin);
+    el.checkinCard.innerHTML = `<div class="checkin-status"><strong>⏳ Waiting for supervisor</strong><span>${fenceText(checkin)}${tl ? ` · ${tl}` : ""}</span></div>
       <button type="button" id="checkinButton" class="checkin-button ghost">Re-send location</button>`;
     return;
   }
@@ -359,6 +378,15 @@ async function refreshCheckin() {
     currentCheckin = (result.data || []).find((row) => row.operator_id === currentOperator.operator_id) || null;
   } catch {
     currentCheckin = null;
+  }
+  // Month-to-date on-time %, scoped by the rider's own token to just them.
+  try {
+    const monthStart = `${lagosToday().slice(0, 7)}-01`;
+    const summary = await api(opsBase, `/ops/v1/attendance-summary?date_from=${monthStart}&date_to=${lagosToday()}`);
+    const mine = (summary.operators || []).find((row) => row.operator_id === currentOperator.operator_id) || (summary.operators || [])[0];
+    attendanceOnTimePct = mine ? mine.on_time_pct : null;
+  } catch {
+    attendanceOnTimePct = null;
   }
   renderCheckin();
 }

@@ -26,6 +26,8 @@ const els = Object.fromEntries([
   "confirmDialog", "confirmTitle", "confirmBody", "confirmButton",
   "pinDialog", "pinDialogTitle", "pinValue", "pinCopyButton",
   "flexiPointsConfigForm", "flexiPointsConfigSummary", "flexiPointsConn",
+  "attendancePolicyForm", "attendancePolicySummary", "attendanceConn", "attendancePolicyEditBtn",
+  "attendanceFrom", "attendanceTo", "attendanceReportBtn", "attendanceSupervisorRows", "attendanceReportRows",
   "hospitalConn", "hospitalImportFile", "hospitalImportResult", "hospitalImportReport",
   "hospitalSearch", "hospitalTypeFilter", "hospitalInactiveToggle", "hospitalCount", "hospitalRows",
   "hospitalGeocodeBtn",
@@ -495,6 +497,7 @@ async function refresh() {
   // them independently so an Ops API hiccup never blocks the identity screens.
   void loadFlexiPoints();
   void loadHospitals();
+  void loadAttendance();
 }
 
 /* ---------- Flexi Points programme (Ops API) ---------- */
@@ -563,6 +566,123 @@ els.flexiPointsConfigForm.addEventListener("submit", async (event) => {
     setNotice("Flexi Points programme saved.");
   } catch (error) { setNotice(error.message, true); }
   finally { button.disabled = false; }
+});
+
+/* ---------- On-time attendance policy + report (Ops API) ----------
+   HR owns the cutoff + soft cap; both are effective-dated in the Ops API and
+   reached with the same bearer token as Flexi Points. */
+
+let attendancePolicy = null;
+let attendanceOperatorName = new Map();
+
+const minutesToHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const hhmmToMinutes = (s) => {
+  const [h, m] = String(s || "").split(":").map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+};
+
+function renderAttendancePolicy() {
+  const p = attendancePolicy && attendancePolicy.current;
+  els.attendancePolicySummary.innerHTML = p ? `
+    <article class="fp-card"><span>Latest on-time check-in</span><strong>${minutesToHHMM(Number(p.cutoff_minute))}</strong><small>Lagos time · in force from ${String(p.effective_from).slice(0, 10)}</small></article>
+    <article class="fp-card"><span>Excuse-rate soft cap</span><strong>${Math.round(Number(p.excuse_rate_soft_cap) * 100)}%</strong><small>Supervisors above this are flagged</small></article>`
+    : `<p class="subtle">Attendance policy is unavailable.</p>`;
+  if (p && els.attendancePolicyForm) {
+    els.attendancePolicyForm.elements.cutoff.value = minutesToHHMM(Number(p.cutoff_minute));
+    els.attendancePolicyForm.elements.soft_cap_pct.value = Math.round(Number(p.excuse_rate_soft_cap) * 100);
+  }
+}
+
+async function loadAttendance() {
+  els.attendanceConn.textContent = "Loading…";
+  try {
+    const [policy, operators] = await Promise.all([
+      opsApi("/ops/v1/attendance-policy"),
+      opsApi("/ops/v1/operators").catch(() => ({ data: [] }))
+    ]);
+    attendancePolicy = policy;
+    attendanceOperatorName = new Map((operators.data || []).map((o) => [o.operator_id, personName(o.person_id)]));
+    els.attendanceConn.textContent = "Live from Ops API";
+    els.attendanceConn.classList.remove("error");
+  } catch {
+    attendancePolicy = null;
+    els.attendanceConn.textContent = "Ops API unavailable";
+    els.attendanceConn.classList.add("error");
+  }
+  renderAttendancePolicy();
+  // Default the report to the last 7 days and load it once.
+  if (!els.attendanceTo.value) {
+    const today = new Date();
+    const from = new Date(today); from.setDate(from.getDate() - 6);
+    els.attendanceTo.value = today.toISOString().slice(0, 10);
+    els.attendanceFrom.value = from.toISOString().slice(0, 10);
+  }
+  await loadAttendanceReport();
+}
+
+async function loadAttendanceReport() {
+  const from = els.attendanceFrom.value, to = els.attendanceTo.value;
+  if (!from || !to) return;
+  let report;
+  try {
+    report = await opsApi(`/ops/v1/attendance-summary?date_from=${from}&date_to=${to}`);
+  } catch (error) { setNotice(error.message, true); return; }
+  const pct = (v) => (v === null || v === undefined ? "—" : `${v}%`);
+  const sups = report.supervisors || [];
+  const cap = report.soft_cap;
+  els.attendanceSupervisorRows.innerHTML = sups.length ? sups.map((s) => {
+    const rate = s.excuse_rate === null ? "—" : `${Math.round(s.excuse_rate * 100)}%`;
+    const flag = s.over_soft_cap ? ` <span class="att-flag">⚠ over cap</span>` : "";
+    return `<tr${s.over_soft_cap ? ' class="att-over-cap"' : ""}>
+      <td><strong>${escapeHtml(personName(s.supervisor_person_id) || "Unassigned")}</strong></td>
+      <td>${s.total}</td><td>${pct(s.on_time_pct)}</td><td>${pct(s.excused_late_pct)}</td>
+      <td>${rate}${flag}</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="empty">No approved check-ins in this range.</td></tr>`;
+  const ops = report.operators || [];
+  els.attendanceReportRows.innerHTML = ops.length ? ops.map((o) =>
+    `<tr><td>${escapeHtml(attendanceOperatorName.get(o.operator_id) || o.operator_id)}</td>
+      <td>${o.total}</td><td>${pct(o.on_time_pct)}</td><td>${pct(o.excused_late_pct)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">No approved check-ins in this range.</td></tr>`;
+  els.attendanceConn.textContent = cap === null || cap === undefined
+    ? "Live from Ops API"
+    : `Live from Ops API · soft cap ${Math.round(cap * 100)}%`;
+}
+
+els.attendancePolicyForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = els.attendancePolicyForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  const values = formData(els.attendancePolicyForm);
+  const payload = {
+    cutoff_minute: hhmmToMinutes(values.cutoff),
+    excuse_rate_soft_cap: Number(values.soft_cap_pct) / 100
+  };
+  if (values.effective_from) payload.effective_from = values.effective_from;
+  try {
+    await opsApi("/ops/v1/attendance-policy", {
+      method: "PUT",
+      headers: { "Idempotency-Key": idempotencyKey("attendance-policy") },
+      body: JSON.stringify(payload)
+    });
+    await loadAttendance();
+    els.attendancePolicyForm.hidden = true;
+    els.attendancePolicySummary.hidden = false;
+    els.attendancePolicyEditBtn.textContent = "Edit the policy";
+    setNotice("Attendance policy saved.");
+  } catch (error) { setNotice(error.message, true); }
+  finally { button.disabled = false; }
+});
+
+els.attendanceReportBtn.addEventListener("click", () => { void loadAttendanceReport(); });
+
+els.attendancePolicyEditBtn.addEventListener("click", () => {
+  const form = els.attendancePolicyForm;
+  const opening = form.hidden;
+  // One mode at a time: show the read-only cards OR the editor, never both.
+  form.hidden = !opening;
+  els.attendancePolicySummary.hidden = opening;
+  els.attendancePolicyEditBtn.textContent = opening ? "Cancel" : "Edit the policy";
+  if (opening) { const first = form.querySelector("input"); if (first) first.focus(); }
 });
 
 /* ---------- HMO facilities directory (Ops API) ----------
