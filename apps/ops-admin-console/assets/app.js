@@ -2719,14 +2719,26 @@ document.addEventListener("click", async (event) => {
     const team = state.teams.find((item) => item.teamKey === openTeam.dataset.openTeam);
     if (!team) return;
     el.teamDialogTitle.textContent = `${nameForPerson(team.supervisorId)} · ${nameForAmoeba(team.amoebaId)}`;
-    el.teamDialogSummary.textContent = `${team.live} of ${team.operators.length} live · ₦${team.revenue.toLocaleString()} net · ${team.alerts} open alerts`;
-    el.teamOperatorList.innerHTML = team.operators.map((item) => `
-      <article class="team-operator-row">
-        <div><strong>${escapeHtml(nameForPerson(item.person_id))}</strong><small>${escapeHtml(item.vehicle_plate || "No vehicle")} · ${escapeHtml(item.current_status.replaceAll("_", " "))}</small>${item.accommodated ? `<span class="pill" title="${escapeHtml(item.accommodation_name || "Company accommodation")}">🏠 accommodated</span>` : `<span class="pill superseded">not accommodated</span>`}</div>
+    const offline = team.operators.length - team.live;
+    el.teamDialogSummary.innerHTML = `<span class="live-tally"><span class="live-dot"></span>${team.live} live</span> of ${team.operators.length} · ${offline} not live · ₦${team.revenue.toLocaleString()} net · ${team.alerts} open alerts`;
+    // Live operators first (the whole point of this view is to surface who is
+    // actually out working), then by name — so the "N live" are never buried.
+    const isLive = (item) => !["offline", "not_seen_today"].includes(item.current_status);
+    const ordered = team.operators.slice().sort((a, b) =>
+      (isLive(b) ? 1 : 0) - (isLive(a) ? 1 : 0) || nameForPerson(a.person_id).localeCompare(nameForPerson(b.person_id)));
+    el.teamOperatorList.innerHTML = ordered.map((item) => {
+      const live = isLive(item);
+      const statusText = (item.current_status || "unknown").replaceAll("_", " ");
+      return `
+      <article class="team-operator-row${live ? " op-live" : ""}">
+        <div>
+          <span class="live-chip ${live ? "on" : "off"}"><span class="live-dot"></span>${live ? "LIVE" : escapeHtml(statusText)}</span>
+          <strong>${escapeHtml(nameForPerson(item.person_id))}</strong><small>${escapeHtml(item.vehicle_plate || "No vehicle")}</small>${item.accommodated ? `<span class="pill" title="${escapeHtml(item.accommodation_name || "Company accommodation")}">🏠 accommodated</span>` : `<span class="pill superseded">not accommodated</span>`}
+        </div>
         <div><strong>₦${Number(item.net_earnings_ngn || 0).toLocaleString()}</strong><small>${escapeHtml(String(item.pace_status || "not available").replaceAll("_", " "))}</small></div>
         <div><strong>${Number(item.hours_online || 0).toFixed(1)}h</strong><small>${Number(item.open_alerts || 0)} alerts</small></div>
-      </article>
-    `).join("");
+      </article>`;
+    }).join("");
     el.teamDialog.showModal();
     return;
   }

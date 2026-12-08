@@ -19,8 +19,12 @@ const ids = [
   "integrationList", "integrationSummary",
   "attendanceRows", "attendanceSummary",
   "bonusRows", "deviationRows", "bonusPayable", "bonusSummary",
-  "approvalsList", "approvalsSummary"
+  "approvalsList", "approvalsSummary",
+  "teamDialog", "teamDialogTitle", "teamDialogSummary", "teamOperatorList"
 ];
+// Amoeba drilldown: teams by id, so the "Open amoeba" button can reopen the
+// live-sorted operator list (mirrors the ops-admin amoeba detail dialog).
+const portfolioTeamsById = new Map();
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const query = new URLSearchParams(location.search);
 const opsBase = query.get("opsApiBase") || window.flexiServiceBase("ops", 4030);
@@ -114,11 +118,14 @@ function renderPortfolio() {
   }, { ...team, revenue: 0, expected: 0, alerts: 0, live: 0, atRisk: 0, cars: 0, bikes: 0 }))
     .sort((a, b) => b.atRisk - a.atRisk || b.alerts - a.alerts);
 
+  portfolioTeamsById.clear();
+  for (const team of teams) portfolioTeamsById.set(`${team.supervisor}:${team.amoeba}`, team);
   el.teamPortfolio.innerHTML = teams.length ? teams.map((team) => {
     const progress = team.expected ? Math.round(team.revenue / team.expected * 100) : 0;
+    const teamId = `${team.supervisor}:${team.amoeba}`;
     return `<article class="summary-card ${team.atRisk ? "attention" : ""}">
       <div class="card-heading"><div><strong>${escapeHtml(personName(team.supervisor))}</strong><small>${escapeHtml(amoebaName(team.amoeba))}</small></div><span class="pill ${team.atRisk ? "pending" : ""}">${team.atRisk ? `${team.atRisk} at risk` : "On track"}</span></div>
-      <div class="card-kpis"><span><strong>${team.live}/${team.rows.length}</strong> live</span><span><strong>${money(team.cars)}</strong> cars</span><span><strong>${money(team.bikes)}</strong> bikes</span><span><strong>${team.alerts}</strong> alerts</span></div>
+      <div class="card-kpis"><span><strong class="live-strong">${team.live}/${team.rows.length}</strong> live</span><span><strong>${money(team.cars)}</strong> cars</span><span><strong>${money(team.bikes)}</strong> bikes</span><span><strong>${team.alerts}</strong> alerts</span></div>
       <div class="progress-label"><span>${money(team.revenue)} vs ${money(team.expected)} target</span><strong>${progress}%</strong></div>
       <div class="progress-track"><span style="width:${Math.min(100, progress)}%"></span></div>
       ${(() => {
@@ -129,8 +136,37 @@ function renderPortfolio() {
         const exceptions = batches.reduce((sum, batch) => sum + Number(batch.open_exceptions), 0);
         return `<div class="progress-label"><span>📦 ${batches.length} batch${batches.length === 1 ? "" : "es"} · ${delivered} delivered · ${left} left</span><strong class="${exceptions ? "risk-text" : ""}">${exceptions ? `${exceptions} exception${exceptions === 1 ? "" : "s"}` : "No exceptions"}</strong></div>`;
       })()}
+      <button type="button" class="secondary card-open" data-open-team="${escapeHtml(teamId)}">Open amoeba</button>
     </article>`;
   }).join("") : '<div class="empty">No amoebas are visible in this Manager scope.</div>';
+}
+
+// The amoeba drilldown: the live-sorted operator list for one team. Mirrors the
+// ops-admin amoeba detail — live operators first, each with a clear LIVE / status
+// chip, so who is actually out working is unmistakable.
+function openTeamDialog(teamId) {
+  const team = portfolioTeamsById.get(teamId);
+  if (!team || !el.teamDialog) return;
+  el.teamDialogTitle.textContent = `${personName(team.supervisor)} · ${amoebaName(team.amoeba)}`;
+  const offline = team.rows.length - team.live;
+  el.teamDialogSummary.innerHTML = `<span class="live-tally"><span class="live-dot"></span>${team.live} live</span> of ${team.rows.length} · ${offline} not live · ${money(team.revenue)} net · ${team.alerts} open alerts`;
+  const isLive = (row) => !["offline", "not_seen_today"].includes(row.current_status);
+  const ordered = team.rows.slice().sort((a, b) =>
+    (isLive(b) ? 1 : 0) - (isLive(a) ? 1 : 0) || personName(a.person_id).localeCompare(personName(b.person_id)));
+  el.teamOperatorList.innerHTML = ordered.map((row) => {
+    const live = isLive(row);
+    const statusText = (row.current_status || "unknown").replaceAll("_", " ");
+    return `
+      <article class="team-operator-row${live ? " op-live" : ""}">
+        <div>
+          <span class="live-chip ${live ? "on" : "off"}"><span class="live-dot"></span>${live ? "LIVE" : escapeHtml(statusText)}</span>
+          <strong>${escapeHtml(personName(row.person_id))}</strong><small>${escapeHtml(row.vehicle_plate || "No vehicle")}</small>
+        </div>
+        <div><strong>${money(row.net_earnings_ngn || 0)}</strong><small>${escapeHtml(String(row.pace_status || "not available").replaceAll("_", " "))}</small></div>
+        <div><strong>${Number(row.hours_online || 0).toFixed(1)}h</strong><small>${Number(row.open_alerts || 0)} alerts</small></div>
+      </article>`;
+  }).join("") || '<div class="empty">No operators in this amoeba.</div>';
+  el.teamDialog.showModal();
 }
 
 
@@ -811,6 +847,15 @@ async function refresh({ allowClamp = false } = {}) {
 
 let pendingAction = null;
 document.addEventListener("click", (event) => {
+  const openTeam = event.target.closest("[data-open-team]");
+  if (openTeam) {
+    openTeamDialog(openTeam.dataset.openTeam);
+    return;
+  }
+  if (event.target.closest("[data-close-team]")) {
+    el.teamDialog?.close();
+    return;
+  }
   const evidenceButton = event.target.closest("[data-open-evidence]");
   if (evidenceButton) {
     openEvidence(evidenceButton.dataset.openEvidence);

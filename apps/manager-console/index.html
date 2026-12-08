@@ -198,6 +198,13 @@
         <div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button value="default">Confirm</button></div>
       </form>
     </dialog>
+    <dialog id="teamDialog" class="team-dialog">
+      <div class="dialog-body">
+        <div class="dialog-heading"><div><p class="eyebrow">Amoeba detail</p><h2 id="teamDialogTitle">Amoeba</h2></div><button type="button" data-close-team aria-label="Close">×</button></div>
+        <p id="teamDialogSummary" class="subtle"></p>
+        <div id="teamOperatorList" class="team-operator-list"></div>
+      </div>
+    </dialog>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
     <script src="../role-console-assets/flexi-env.js"></script>
     <script src="../role-console-assets/flexi-auth.js" data-roles="owner,admin,manager,finance" data-console="Manager console"></script>
