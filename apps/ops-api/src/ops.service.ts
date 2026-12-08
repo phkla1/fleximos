@@ -153,6 +153,24 @@ export class OpsService {
     return String(operatorType || "").toLowerCase() === "driver" ? "driver" : "rider";
   }
 
+  // HR owns the rider/driver determination (users.operator_class in identity,
+  // set at onboarding). Ops never chooses it — this looks it up so an ops
+  // record can't drift from HR. Returns null when HR has no class on file.
+  private async hrOperatorClassFor(personId: string): Promise<"rider" | "driver" | null> {
+    try {
+      const response = await fetch(`${this.foundationBase}/identity/v1/users`, {
+        headers: { Authorization: `Bearer ${this.serviceToken}` }
+      });
+      if (!response.ok) return null;
+      const body: any = await response.json();
+      const user = (body.data || []).find((u: any) => u.person_id === personId);
+      const cls = String(user?.operator_class || "").toLowerCase();
+      return cls === "rider" || cls === "driver" ? cls : null;
+    } catch {
+      return null;
+    }
+  }
+
   private date(value: unknown) {
     const text = String(value || "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(Date.parse(`${text}T00:00:00Z`))) {
@@ -456,20 +474,29 @@ export class OpsService {
   async createOperator(body: RecordBody) {
     // amoeba_id / site_id are optional: an operator can be onboarded unassigned
     // and placed into an amoeba later from the ops-admin roster.
-    for (const field of ["person_id", "operator_type"]) {
-      if (!body[field]) throw new BadRequestException(`${field} is required.`);
-    }
+    if (!body.person_id) throw new BadRequestException("person_id is required.");
     if (await this.db.one("SELECT operator_id FROM ops_operators WHERE person_id = $1", [body.person_id])) {
       throw new ConflictException("This person already has an Ops operator record.");
+    }
+    // Rider vs driver is HR's determination (users.operator_class, set at
+    // onboarding) — ops never picks it, so the record can't drift from HR.
+    // Use HR's live value; fall back to an explicit class from a trusted internal
+    // caller (contract approval / importer) only when identity is unreachable.
+    const hrClass = await this.hrOperatorClassFor(String(body.person_id));
+    const provided = body.operator_class != null || body.operator_type != null;
+    const operatorClass = hrClass || (provided ? this.operatorClassOf(body.operator_class, body.operator_type) : null);
+    if (!operatorClass) {
+      throw new BadRequestException(
+        "This person has no rider/driver classification in HR. Set it in the HR console (grant or edit the Operator role) before adding them to an amoeba."
+      );
     }
     const timestamp = this.now();
     const operator = {
       operator_id: this.id("operator"),
       person_id: body.person_id,
-      operator_type: body.operator_type,
-      // Pay class (rider = bike, driver = Qute car). Explicit if given, else a
-      // sensible default from operator_type, else rider.
-      operator_class: this.operatorClassOf(body.operator_class, body.operator_type),
+      // operator_type mirrors the HR class (no separate ops-chosen type).
+      operator_type: operatorClass,
+      operator_class: operatorClass,
       operator_status: body.operator_status || "pending_activation",
       amoeba_id: body.amoeba_id || null,
       // Inherit the amoeba's site when none is given explicitly.
@@ -516,7 +543,10 @@ export class OpsService {
 
   async updateOperator(operatorId: string, body: RecordBody) {
     const current: any = await this.getOperator(operatorId);
-    const allowed = ["operator_type", "operator_class", "operator_status", "amoeba_id", "site_id", "vehicle_id", "daily_revenue_target_ngn"];
+    // operator_type / operator_class are deliberately NOT editable here: the
+    // rider/driver class is HR's call (users.operator_class) and is set once at
+    // creation, so ops can never change it after the fact.
+    const allowed = ["operator_status", "amoeba_id", "site_id", "vehicle_id", "daily_revenue_target_ngn"];
     const updated: any = { ...current };
     for (const key of allowed) if (key in body) updated[key] = body[key];
     // amoeba_id / site_id / vehicle_id are nullable — treat an empty string as "unassign".
@@ -528,7 +558,6 @@ export class OpsService {
     if (updated.amoeba_id && !updated.site_id) updated.site_id = await this.siteForAmoeba(updated.amoeba_id);
     // Supervisor is derived from the amoeba, never set per operator.
     updated.supervisor_person_id = await this.supervisorForAmoeba(updated.amoeba_id);
-    if ("operator_class" in body) updated.operator_class = this.operatorClassOf(body.operator_class, updated.operator_type);
     updated.updated_at = this.now();
     if (updated.operator_status === "active" && current.operator_status !== "active") updated.activated_at = updated.updated_at;
     if (["inactive", "suspended"].includes(updated.operator_status) && !["inactive", "suspended"].includes(current.operator_status)) {

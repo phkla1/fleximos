@@ -47,7 +47,7 @@ const el = Object.fromEntries(
   [
     "notice", "connectionText", "activeOperatorCount", "openAlertCount",
     "activeVehicleCount", "activePlatformCount", "alertList", "operatorList",
-    "vehicleList", "operatorForm", "vehicleForm", "alertFilter", "opsApiBase",
+    "vehicleList", "operatorForm", "operatorTypeDisplay", "vehicleForm", "alertFilter", "opsApiBase",
     "vehicleTrackerProvider", "vehicleTrackerFieldLabel", "vehicleTrackerDeviceId", "vehicleTrackerHint",
     "foundationApiBase", "apiToken", "actionDialog", "dialogTitle",
     "dialogContext", "dialogNotes", "confirmActionButton", "teamBoard",
@@ -683,6 +683,7 @@ function renderOptions() {
   el.operatorForm.elements.person_id.innerHTML = operatorPeople.length
     ? optionHtml(operatorPeople, "person_id", "display_name")
     : `<option value="" disabled selected>No eligible people — grant the Operator role in the Identity console</option>`;
+  updateOperatorTypeDisplay();
 
   el.operatorForm.elements.amoeba_id.innerHTML = amoebas;
   // A vehicle may be registered into the warehouse first and allocated later.
@@ -716,6 +717,28 @@ function updateSiteOptions() {
     supNote.textContent = amoeba
       ? (amoeba.supervisor_person_id ? `Supervisor: ${nameForPerson(amoeba.supervisor_person_id)}` : "No supervisor set for this amoeba")
       : "";
+  }
+}
+
+// Rider vs driver is HR's determination (users.operator_class, set at
+// onboarding). Ops only SEES it: reflect the selected person's HR class in the
+// read-only Type field and block Add when HR hasn't classified them yet (the
+// server rejects it too — this is just immediate feedback).
+function updateOperatorTypeDisplay() {
+  const field = el.operatorTypeDisplay;
+  if (!field) return;
+  const personId = el.operatorForm.elements.person_id?.value || "";
+  const user = (state.users || []).find((u) => u.person_id === personId);
+  const cls = user && String(user.operator_class || "").toLowerCase();
+  const submit = el.operatorForm.querySelector('button[type="submit"]');
+  if (cls === "rider" || cls === "driver") {
+    field.value = cls === "driver" ? "Driver" : "Rider";
+    field.removeAttribute("aria-invalid");
+    if (submit) submit.disabled = false;
+  } else {
+    field.value = personId ? "Not set in HR — classify in the Identity console first" : "—";
+    field.setAttribute("aria-invalid", "true");
+    if (submit) submit.disabled = !!personId;
   }
 }
 
@@ -1910,6 +1933,7 @@ el.vehicleForm.elements.vehicle_type.addEventListener("change", updateVehicleTra
 el.vehicleTrackerProvider.addEventListener("change", updateVehicleTrackerUi);
 updateVehicleTrackerUi();
 el.operatorForm.elements.amoeba_id.addEventListener("change", updateSiteOptions);
+el.operatorForm.elements.person_id.addEventListener("change", updateOperatorTypeDisplay);
 // Reassignment: changing a roster row's amoeba re-scopes its site and vehicle, and
 // updates the derived supervisor note (supervisor follows the amoeba).
 el.operatorList.addEventListener("change", (event) => {

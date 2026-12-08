@@ -277,12 +277,8 @@
           <p class="form-hint">This is where a rider or driver is operationally assigned: amoeba, site, field supervisor and daily target. (Access scopes for managers, finance and supervisors — who can <em>see</em> what — are separate and live in the Identity admin console under Access Assignments.)</p>
           <form id="operatorForm" class="entry-form">
           <label>Person<select name="person_id" required></select></label>
-          <label>Type
-            <select name="operator_type">
-              <option value="driver">Driver</option>
-              <option value="rider">Rider</option>
-              <option value="courier">Courier</option>
-            </select>
+          <label>Type <span class="hint">(rider/driver — set by HR, read-only)</span>
+            <input id="operatorTypeDisplay" type="text" value="—" disabled />
           </label>
           <label>Amoeba<select name="amoeba_id" required></select><small class="hint" data-operator-form-supervisor></small></label>
           <label>Site <span class="hint">(optional — defaults to the amoeba's site)</span><select name="site_id"></select></label>
