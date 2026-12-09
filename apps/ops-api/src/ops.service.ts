@@ -559,7 +559,17 @@ export class OpsService {
     // Supervisor is derived from the amoeba, never set per operator.
     updated.supervisor_person_id = await this.supervisorForAmoeba(updated.amoeba_id);
     updated.updated_at = this.now();
-    if (updated.operator_status === "active" && current.operator_status !== "active") updated.activated_at = updated.updated_at;
+    if (updated.operator_status === "active" && current.operator_status !== "active") {
+      // Activation is gated by the contract: an operator in the contract flow goes
+      // live only via manager approval (approveContract), which enforces accepted
+      // contract + guarantor + approver≠creator. It can't be done by flipping the
+      // status here. Grandfathered/legacy operators (no contract row) are unaffected.
+      const contract = await this.contractRow(current.person_id);
+      if (contract && contract.status !== "accepted") {
+        throw new ConflictException("This operator's contract isn't approved yet — they go live when a manager approves them in the approvals queue, not from the roster.");
+      }
+      updated.activated_at = updated.updated_at;
+    }
     if (["inactive", "suspended"].includes(updated.operator_status) && !["inactive", "suspended"].includes(current.operator_status)) {
       updated.deactivated_at = updated.updated_at;
     }
@@ -570,6 +580,11 @@ export class OpsService {
     if (["inactive", "suspended"].includes(updated.operator_status)) {
       updated.accommodated = false;
       updated.accommodation_unit_id = null;
+      // Deactivation removes the operator from their amoeba (and site/supervisor) so
+      // they no longer appear as a team member anywhere; reactivation re-assigns them.
+      updated.amoeba_id = null;
+      updated.site_id = null;
+      updated.supervisor_person_id = null;
     } else if ("accommodated" in body) {
       updated.accommodated = await this.accommodation.assertCanHouse(operatorId, updated.site_id, Boolean(body.accommodated));
       updated.accommodation_unit_id = null;
@@ -776,9 +791,14 @@ export class OpsService {
       `UPDATE ops_operator_contracts SET status = 'accepted', approved_by = $2, approved_at = $3, updated_at = $3 WHERE person_id = $1`,
       [personId, actorPersonId, timestamp]
     );
-    const existingOp = await this.db.one("SELECT operator_id FROM ops_operators WHERE person_id = $1", [personId]);
+    const existingOp: any = await this.db.one("SELECT operator_id, operator_status FROM ops_operators WHERE person_id = $1", [personId]);
     if (!existingOp) {
       await this.createOperator({ person_id: personId, operator_type: row.operator_class, operator_class: row.operator_class, operator_status: "active" });
+    } else if (existingOp.operator_status !== "active") {
+      // A pending record already exists (onboarded with a prospective amoeba so this
+      // approver could see it). Approval is what makes it live — activate it now.
+      // The contract was just set to 'accepted' above, so the activation gate passes.
+      await this.updateOperator(existingOp.operator_id, { operator_status: "active" });
     }
     await this.audit("operator.contract_approved", "operator_contract", row.contract_id, { status: row.status },
       { approved_by: actorPersonId }, actorPersonId);
