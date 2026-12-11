@@ -97,6 +97,7 @@ export class JobRunnerService {
     if (run.job_name === "indrive-operational-ingest") {
       const result: any = await this.indriveIngest.pull(date);
       await this.alertUnmatchedDrivers();
+      await this.alertMissingGmv();
       return { received: Number(result.received || 0), upserted: Number(result.mapped || 0), rejected: Number(result.unmapped || 0) };
     }
     if (run.job_name === "distance-daily-retry") return this.trackerIngest.backfillMissing(date, 7);
@@ -221,6 +222,40 @@ export class JobRunnerService {
     await this.db.exec(
       "UPDATE ops_unmatched_platform_records SET alerted_at = NOW() WHERE status = 'pending' AND alerted_at IS NULL"
     );
+  }
+
+  // inDrive trips land before GMV is reconciled, so a short same-/next-day lag is
+  // normal. But a day that is already ≥2 days old with trips yet ZERO GMV coverage
+  // means the sheet's gross column almost certainly changed name again (as
+  // gmv_clean_local→gmv_local did on ~3 Dec 2026) — which silently zeroes inDrive
+  // earnings with no error. Alert ops-admin/HR, once per affected day.
+  private async alertMissingGmv() {
+    const rows = await this.db.many<any>(
+      `SELECT order_date::text AS d, count(*) AS orders
+       FROM ops_indrive_orders
+       WHERE order_date BETWEEN (CURRENT_DATE - 7) AND (CURRENT_DATE - 2)
+       GROUP BY order_date
+       HAVING count(*) > 0 AND count(*) FILTER (WHERE gmv_ngn IS NOT NULL) = 0
+       ORDER BY order_date`
+    );
+    if (!rows.length) return;
+    const admins = await this.ops.adminRecipients();
+    for (const row of rows) {
+      for (const person of admins) {
+        await this.notifications.queue(
+          person,
+          "in_app",
+          {
+            type: "indrive_gmv_missing",
+            platform: "indrive",
+            record_date: row.d,
+            orders: Number(row.orders),
+            message: `inDrive has ${row.orders} trip${Number(row.orders) === 1 ? "" : "s"} on ${row.d} but no GMV — earnings can't be computed and this day reads as ₦0. The sheet's GMV column may have been renamed (check order_list_extract's gmv_local).`
+          },
+          `indrive_gmv_missing:${row.d}:${person}`
+        );
+      }
+    }
   }
 
   private async evaluateAlerts(date: string) {
