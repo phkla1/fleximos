@@ -153,9 +153,11 @@ export function parseOrderRow(obj: Record<string, unknown>): IndriveOrderRow | n
     order_timestamp: ts.iso,
     order_date: ts.date,
     distance_km: parseNumber(firstPresent(obj, ["distance_km"])),
-    // Per-order gross price. inDrive exposes this as `gmv_clean_local` on orders_list;
-    // the other aliases are accepted defensively in case the column is ever renamed.
-    gmv_ngn: parseNumber(firstPresent(obj, ["gmv", "gmv_clean_local", "gmv_ngn", "order_price", "price", "income_courier_order"])),
+    // Per-order gross price. The order_list_extract tab currently carries this as
+    // `gmv_local` (was `gmv_clean_local`); the other aliases are accepted defensively
+    // in case the column is renamed again. Missing this column silently zeroes inDrive
+    // earnings, so keep the live header first in the list.
+    gmv_ngn: parseNumber(firstPresent(obj, ["gmv_local", "gmv", "gmv_clean_local", "gmv_ngn", "order_price", "price", "income_courier_order"])),
     from_address: str(firstPresent(obj, ["from_address"])),
     to_address: str(firstPresent(obj, ["to_address"])),
     week_start: str(firstPresent(obj, ["week_start"])),
