@@ -692,8 +692,14 @@ function renderMapping() {
     if (!regByOp.has(r.operator_id)) regByOp.set(r.operator_id, new Set());
     regByOp.get(r.operator_id).add(r.platform);
   }
-  const mappedActive = activeOps.filter((o) => regByOp.has(o.operator_id));
-  const unmappedActive = activeOps.filter((o) => !regByOp.has(o.operator_id));
+  // "Has a mapping" means ANY platform link — a ride registration OR a Speedaf
+  // courier alias. An operator mapped only as a courier (common: delivery-only
+  // riders) must not be counted as "no mapping at all" or shown as an unmapped
+  // duplicate alongside their own alias row.
+  const mappedOpIds = new Set(regByOp.keys());
+  for (const a of (state.courierAliases || [])) if (a.operator_id) mappedOpIds.add(a.operator_id);
+  const mappedActive = activeOps.filter((o) => mappedOpIds.has(o.operator_id));
+  const unmappedActive = activeOps.filter((o) => !mappedOpIds.has(o.operator_id));
   const wrongPlatformByOp = new Map();
   for (const d of unmatched) {
     const s = suggestFor(d);
@@ -707,12 +713,13 @@ function renderMapping() {
   mappingView = { registrations, wrongPlatformByOp, unmappedActive, courierAliases: state.courierAliases || [] };
 
   const coverPct = activeOps.length ? Math.round((mappedActive.length / activeOps.length) * 100) : 0;
+  const queueNet = unmatched.reduce((n, d) => n + Number(d.net_ngn || 0), 0);
   if (el.mappingCoverageSummary) el.mappingCoverageSummary.textContent =
     `${mappedActive.length}/${activeOps.length} active operators mapped · ${unmatched.length} in queue`;
   if (el.mappingCoverage) el.mappingCoverage.innerHTML = `
     <button type="button" data-map-jump="mappingRegistryPanel"><span>Operators mapped</span><strong>${mappedActive.length}/${activeOps.length}</strong><small>${coverPct}% of active</small></button>
     <button type="button" class="${unmappedActive.length ? "attention" : ""}" data-map-jump="mappingRegistryPanel"><span>No mapping at all</span><strong>${unmappedActive.length}</strong><small>active, can't earn</small></button>
-    <button type="button" class="${unmatched.length ? "attention" : ""}" data-map-jump="mappingQueuePanel"><span>In the queue</span><strong>${unmatched.length}</strong><small>earning, unlinked</small></button>
+    <button type="button" class="${unmatched.length ? "attention" : ""}" data-map-jump="mappingQueuePanel"><span>In the queue</span><strong>${unmatched.length}</strong><small>₦${Math.round(queueNet).toLocaleString()} retained</small></button>
     <button type="button" class="${wrongPlatformByOp.size ? "attention" : ""}" data-map-jump="mappingRegistryPanel"><span>Wrong platform</span><strong>${wrongPlatformByOp.size}</strong><small>earning off-registration</small></button>`;
 
   // Pending queue — ride drivers earning with no link, newest first.
@@ -738,7 +745,7 @@ function renderMapping() {
     return `
       <article class="data-row run-row">
         <div><strong>${escapeHtml(d.driver_name || d.platform_operator_id)}</strong><small>${escapeHtml(d.platform || "platform")}${d.driver_phone ? " · " + escapeHtml(d.driver_phone) : ""}${d.vehicle_plate ? " · " + escapeHtml(d.vehicle_plate) : ""}</small></div>
-        <div><span class="row-label">Retained</span><strong>${escapeHtml(d.days)} day${Number(d.days) === 1 ? "" : "s"}</strong><small>${escapeHtml(d.first_date)} → ${escapeHtml(d.last_date)}</small></div>
+        <div><span class="row-label">Retained revenue</span><strong>₦${Math.round(Number(d.net_ngn || 0)).toLocaleString()}</strong><small>${escapeHtml(d.days)} day${Number(d.days) === 1 ? "" : "s"} · ${escapeHtml(d.first_date)} → ${escapeHtml(d.last_date)}</small></div>
         <div class="unmatched-map">
           ${chip}
           <select data-unmatched-operator>${opOptions(s ? s.op.operator_id : "")}</select>
@@ -2465,7 +2472,7 @@ el.allocatedPriceList.addEventListener("click", async (event) => {
 el.unmatchedDriverList.addEventListener("click", async (event) => {
   const dismiss = event.target.closest("[data-dismiss-unmatched]");
   if (dismiss) {
-    const reason = window.prompt(`Park "${dismiss.dataset.name}" — the revenue stays retained and queryable, it just won't be attributed to an operator. Use this only when it genuinely can't be mapped to anyone (not even a former rider). Reason:`);
+    const reason = window.prompt(`Park "${dismiss.dataset.name}" — the revenue stays stored and queryable (it keeps the driver's name, dates and amount) and counts as unattributed "other revenue". It is NOT deleted. Only park when it can't be mapped to any operator, current or former. Reason:`);
     if (reason === null) return;
     if (!reason.trim()) { showError(new Error("A reason is required to park this record.")); return; }
     dismiss.disabled = true;

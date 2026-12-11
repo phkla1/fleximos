@@ -444,6 +444,7 @@ export class OpsService {
         max(driver_name) AS driver_name, max(driver_phone) AS driver_phone, max(vehicle_plate) AS vehicle_plate,
         count(*) AS days, sum(occurrences) AS occurrences,
         min(record_date)::text AS first_date, max(record_date)::text AS last_date,
+        round(sum(COALESCE((payload->>'net_earnings_ngn')::numeric, 0))) AS net_ngn,
         bool_or(alerted_at IS NOT NULL) AS alerted
        FROM ops_unmatched_platform_records
        WHERE status = $1
