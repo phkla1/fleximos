@@ -453,6 +453,51 @@ export class OpsService {
     );
   }
 
+  // Every operator↔platform registration (ride platforms), with the operator's
+  // amoeba and the last day we saw activity on that platform. Powers the Mapping
+  // surface's registry, coverage tiles and wrong-platform detection. Ops-admin/HR.
+  async listAllPlatformRegistrations() {
+    return this.db.many<any>(
+      `SELECT r.registration_id, r.operator_id, r.platform_account_id, r.platform_operator_id,
+         r.registration_status, pa.platform, pa.display_name AS platform_name,
+         o.person_id, o.amoeba_id, o.operator_status,
+         (SELECT max(d.record_date)::text FROM ops_platform_daily_records d
+            WHERE d.operator_id = r.operator_id AND d.platform_account_id = r.platform_account_id) AS last_activity
+       FROM ops_operator_platform_accounts r
+       JOIN ops_platform_accounts pa ON pa.platform_account_id = r.platform_account_id
+       JOIN ops_operators o ON o.operator_id = r.operator_id
+       ORDER BY pa.platform, r.operator_id`
+    );
+  }
+
+  // Explicitly drop a quarantined driver's retained revenue (not our rider, test
+  // noise, duplicate) WITH a reason and an audit entry — instead of silently
+  // "resolving" it to nobody, which loses revenue without a trace.
+  async dismissUnmatchedDriver(body: RecordBody, actorPersonId: string) {
+    const platformAccountId = String(body.platform_account_id || "");
+    const platformOperatorId = String(body.platform_operator_id || "");
+    const reason = String(body.reason || "").trim();
+    if (!platformAccountId || !platformOperatorId) {
+      throw new BadRequestException("platform_account_id and platform_operator_id are required.");
+    }
+    if (!reason) throw new BadRequestException("A reason is required to dismiss quarantined revenue.");
+    const pending = await this.db.many<any>(
+      "SELECT unmatched_id FROM ops_unmatched_platform_records WHERE platform_account_id = $1 AND platform_operator_id = $2 AND status = 'pending'",
+      [platformAccountId, platformOperatorId]
+    );
+    if (!pending.length) throw new BadRequestException("No pending quarantined records for that driver.");
+    const now = this.now();
+    await this.db.exec(
+      "UPDATE ops_unmatched_platform_records SET status = 'dismissed', resolved_at = $3, updated_at = $3 WHERE platform_account_id = $1 AND platform_operator_id = $2 AND status = 'pending'",
+      [platformAccountId, platformOperatorId, now]
+    );
+    await this.audit(
+      "unmatched_driver.dismissed", "unmatched_platform_record", `${platformAccountId}:${platformOperatorId}`,
+      { pending: pending.length }, { reason }, actorPersonId
+    );
+    return { dismissed: pending.length, reason };
+  }
+
   // Active owner/admin persons — the ops-admin + HR tier (both consoles are run by
   // the admin roles; there is no separate 'hr' role). Used to alert on things only
   // they can resolve, e.g. an unmapped platform driver whose amoeba is unknown.

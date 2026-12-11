@@ -78,6 +78,9 @@ const el = Object.fromEntries(
     "cohortMemberForm", "supervisorOnboardingList", "supervisorOnboardingForm",
     "topPerformerSettingsForm", "topPerformerSettingsSummary",
     "unmatchedDriverList", "unmatchedCount",
+    "mappingCoverage", "mappingCoverageSummary", "mappingQueueCount",
+    "mappingCourierList", "mappingCourierCount",
+    "mappingRegistry", "mappingRegistrySearch", "mappingRegistryCount",
     "cohortBoard", "cohortBoardUpdated",
     "accommodationList", "accommodationBedsSummary",
     "platformDialog", "platformForm", "platformDialogContext", "platformDialogResult",
@@ -640,6 +643,155 @@ async function runMappingCommit() {
     el.platformMapResult.className = "import-summary ok";
     el.platformMapResult.textContent = `Mapped ${res.mapped} driver${res.mapped === 1 ? "" : "s"}${res.errors ? `, ${res.errors} error${res.errors === 1 ? "" : "s"}` : ""}.`;
   } catch (error) { el.platformMapResult.className = "import-summary err"; el.platformMapResult.textContent = `✕ ${error.message}`; el.platformMapCommit.disabled = false; }
+}
+
+// ---- Mapping surface ------------------------------------------------------
+// Attribute platform activity to operators. The ride side (Bolt/inDrive) reuses
+// the quarantine queue + registrations; suggestions are confirm-only (we never
+// auto-apply a name-similarity match — exact phone/NIN may, names may not).
+let mappingView = { registrations: [], wrongPlatformByOp: new Map(), unmappedActive: [] };
+
+// Order-insensitive, punctuation-insensitive name key, so "Oluwaseun Job" and the
+// feed's "JOB OLUWASEUN" collapse to the same token set.
+function mapNameKey(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
+}
+function mapPhoneKey(s) { return String(s || "").replace(/\D/g, "").slice(-10); }
+
+function renderMapping() {
+  if (!el.unmatchedDriverList) return;
+  const operators = state.operators || [];
+  const activeOps = operators.filter((o) => o.operator_status === "active");
+  const registrations = state.platformRegistrations || [];
+  const unmatched = state.unmatchedDrivers || [];
+  const peopleById = new Map((state.people || []).map((p) => [p.person_id, p]));
+
+  // Suggestion indexes (confirm-only): phone is a strong key, name a weaker one.
+  const opByPhone = new Map();
+  const opByName = new Map();
+  for (const o of activeOps) {
+    const person = peopleById.get(o.person_id);
+    const ph = mapPhoneKey(person && person.phone);
+    if (ph.length >= 10 && !opByPhone.has(ph)) opByPhone.set(ph, o);
+    const nk = mapNameKey(nameForPerson(o.person_id));
+    if (nk && !opByName.has(nk)) opByName.set(nk, o);
+  }
+  const suggestFor = (d) => {
+    const byPhone = d.driver_phone && opByPhone.get(mapPhoneKey(d.driver_phone));
+    if (byPhone) return { op: byPhone, how: "phone" };
+    const byName = d.driver_name && opByName.get(mapNameKey(d.driver_name));
+    if (byName) return { op: byName, how: "name" };
+    return null;
+  };
+
+  // Coverage: which active operators have any ride registration, and who's earning
+  // on a platform they aren't registered on (wrong-platform), inferred from the
+  // quarantine via the same suggestion match.
+  const regByOp = new Map();
+  for (const r of registrations) {
+    if (!regByOp.has(r.operator_id)) regByOp.set(r.operator_id, new Set());
+    regByOp.get(r.operator_id).add(r.platform);
+  }
+  const mappedActive = activeOps.filter((o) => regByOp.has(o.operator_id));
+  const unmappedActive = activeOps.filter((o) => !regByOp.has(o.operator_id));
+  const wrongPlatformByOp = new Map();
+  for (const d of unmatched) {
+    const s = suggestFor(d);
+    if (!s) continue;
+    const regPlatforms = regByOp.get(s.op.operator_id);
+    if (regPlatforms && !regPlatforms.has(d.platform)) {
+      if (!wrongPlatformByOp.has(s.op.operator_id)) wrongPlatformByOp.set(s.op.operator_id, new Set());
+      wrongPlatformByOp.get(s.op.operator_id).add(d.platform);
+    }
+  }
+  mappingView = { registrations, wrongPlatformByOp, unmappedActive, courierAliases: state.courierAliases || [] };
+
+  const coverPct = activeOps.length ? Math.round((mappedActive.length / activeOps.length) * 100) : 0;
+  if (el.mappingCoverageSummary) el.mappingCoverageSummary.textContent =
+    `${mappedActive.length}/${activeOps.length} active operators mapped · ${unmatched.length} in queue`;
+  if (el.mappingCoverage) el.mappingCoverage.innerHTML = `
+    <button type="button" data-map-jump="mappingRegistryPanel"><span>Operators mapped</span><strong>${mappedActive.length}/${activeOps.length}</strong><small>${coverPct}% of active</small></button>
+    <button type="button" class="${unmappedActive.length ? "attention" : ""}" data-map-jump="mappingRegistryPanel"><span>No mapping at all</span><strong>${unmappedActive.length}</strong><small>active, can't earn</small></button>
+    <button type="button" class="${unmatched.length ? "attention" : ""}" data-map-jump="mappingQueuePanel"><span>In the queue</span><strong>${unmatched.length}</strong><small>earning, unlinked</small></button>
+    <button type="button" class="${wrongPlatformByOp.size ? "attention" : ""}" data-map-jump="mappingRegistryPanel"><span>Wrong platform</span><strong>${wrongPlatformByOp.size}</strong><small>earning off-registration</small></button>`;
+
+  // Pending queue — ride drivers earning with no link, newest first.
+  if (el.mappingQueueCount) el.mappingQueueCount.textContent = unmatched.length ? `· ${unmatched.length} pending` : "";
+  if (el.unmatchedCount) el.unmatchedCount.textContent = unmatched.length ? `· ${unmatched.length} pending` : "";
+  const sortedOps = activeOps.map((o) => ({ id: o.operator_id, name: nameForPerson(o.person_id) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const opOptions = (selId) => `<option value="">Select operator…</option>` + sortedOps.map((o) =>
+    `<option value="${escapeHtml(o.id)}" ${o.id === selId ? "selected" : ""}>${escapeHtml(o.name)}</option>`).join("");
+  el.unmatchedDriverList.innerHTML = unmatched.length ? unmatched.map((d) => {
+    const s = suggestFor(d);
+    const chip = s ? `<span class="map-suggest-chip" title="matched by ${s.how}">suggested: ${escapeHtml(nameForPerson(s.op.person_id))} <small>(${s.how})</small></span>` : "";
+    return `
+      <article class="data-row run-row">
+        <div><strong>${escapeHtml(d.driver_name || d.platform_operator_id)}</strong><small>${escapeHtml(d.platform || "platform")}${d.driver_phone ? " · " + escapeHtml(d.driver_phone) : ""}${d.vehicle_plate ? " · " + escapeHtml(d.vehicle_plate) : ""}</small></div>
+        <div><span class="row-label">Retained</span><strong>${escapeHtml(d.days)} day${Number(d.days) === 1 ? "" : "s"}</strong><small>${escapeHtml(d.first_date)} → ${escapeHtml(d.last_date)}</small></div>
+        <div class="unmatched-map">
+          ${chip}
+          <select data-unmatched-operator>${opOptions(s ? s.op.operator_id : "")}</select>
+          <button type="button" data-resolve-unmatched data-account="${escapeHtml(d.platform_account_id)}" data-driver="${escapeHtml(d.platform_operator_id)}">Map &amp; backfill</button>
+          <button type="button" class="ghost danger" data-dismiss-unmatched data-account="${escapeHtml(d.platform_account_id)}" data-driver="${escapeHtml(d.platform_operator_id)}" data-name="${escapeHtml(d.driver_name || d.platform_operator_id)}">Dismiss</button>
+        </div>
+      </article>`;
+  }).join("") : `<div class="empty">No drivers in the queue — every earning driver is linked to an operator.</div>`;
+
+  // Delivery couriers (Speedaf): unmapped courier names seen in recent imports.
+  if (el.mappingCourierList) {
+    const couriers = (state.courierSummary || []).filter((c) => !c.operator_id);
+    if (el.mappingCourierCount) el.mappingCourierCount.textContent = couriers.length ? `· ${couriers.length} unmapped` : "";
+    el.mappingCourierList.innerHTML = couriers.length ? couriers.map((c) => {
+      const s = c.courier_display ? opByName.get(mapNameKey(c.courier_display)) : null;
+      const chip = s ? `<span class="map-suggest-chip" title="matched by name">suggested: ${escapeHtml(nameForPerson(s.person_id))} <small>(name)</small></span>` : "";
+      return `
+        <article class="data-row run-row">
+          <div><strong>${escapeHtml(c.courier_display || c.courier_norm)}</strong><small>${escapeHtml(c.delivery_site || "no site")} · ${escapeHtml(c.waybills)} waybill${Number(c.waybills) === 1 ? "" : "s"}</small></div>
+          <div><span class="row-label">Delivered</span><strong>${escapeHtml(c.delivered || 0)}</strong><small>${escapeHtml(c.exceptions || 0)} exc · ${escapeHtml(c.returned || 0)} ret</small></div>
+          <div class="unmatched-map">
+            ${chip}
+            <select data-courier-operator>${opOptions(s ? s.operator_id : "")}</select>
+            <button type="button" data-map-courier data-courier="${escapeHtml(c.courier_display || c.courier_norm)}" data-site="${escapeHtml(c.delivery_site || "")}">Map courier</button>
+          </div>
+        </article>`;
+    }).join("") : `<div class="empty">No unmapped Speedaf couriers in the last 30 days.</div>`;
+  }
+
+  renderMappingRegistry();
+}
+
+function renderMappingRegistry() {
+  if (!el.mappingRegistry) return;
+  const q = (el.mappingRegistrySearch && el.mappingRegistrySearch.value || "").trim().toLowerCase();
+  const { registrations, wrongPlatformByOp, unmappedActive, courierAliases } = mappingView;
+  // Rows: every ride registration + every delivery courier alias, plus a synthetic
+  // "no mapping" row per active operator that has none — so gaps are visible here too.
+  const rows = registrations.map((r) => ({
+    operator_id: r.operator_id, name: nameForPerson(r.person_id), amoeba: nameForAmoeba(r.amoeba_id),
+    platform: r.platform_name || r.platform, ext: r.platform_operator_id, status: r.registration_status,
+    last: r.last_activity, none: false
+  })).concat((courierAliases || []).map((a) => ({
+    operator_id: a.operator_id, name: nameForPerson(a.person_id), amoeba: nameForAmoeba(a.amoeba_id),
+    platform: "Speedaf · courier", ext: `${a.display_seen || a.courier_norm}${a.delivery_site ? " @ " + a.delivery_site : ""}`,
+    status: "alias", last: a.updated_at ? String(a.updated_at).slice(0, 10) : null, none: false
+  }))).concat(unmappedActive.map((o) => ({
+    operator_id: o.operator_id, name: nameForPerson(o.person_id), amoeba: nameForAmoeba(o.amoeba_id),
+    platform: "— no mapping —", ext: "", status: "", last: null, none: true
+  })));
+  rows.sort((a, b) => a.name.localeCompare(b.name) || String(a.platform).localeCompare(String(b.platform)));
+  const shown = q ? rows.filter((r) => `${r.name} ${r.amoeba} ${r.platform} ${r.ext} ${r.status}`.toLowerCase().includes(q)) : rows;
+  if (el.mappingRegistryCount) el.mappingRegistryCount.textContent = `· ${rows.length} link${rows.length === 1 ? "" : "s"}`;
+  el.mappingRegistry.innerHTML = shown.length ? shown.map((r) => {
+    const wrong = wrongPlatformByOp.get(r.operator_id);
+    const wrongChip = wrong && wrong.size ? `<span class="map-flag">earning on ${escapeHtml([...wrong].join(", "))}, not registered</span>` : "";
+    return `
+      <article class="data-row run-row ${r.none ? "map-none" : ""}">
+        <div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml(r.amoeba || "No amoeba")}</small></div>
+        <div><span class="row-label">Platform</span><strong>${escapeHtml(r.platform)}</strong><small>${escapeHtml(r.ext || "—")}${r.status ? " · " + escapeHtml(r.status) : ""}</small></div>
+        <div><span class="row-label">Last activity</span><strong>${r.last ? escapeHtml(r.last) : (r.none ? "—" : "never")}</strong>${wrongChip}</div>
+      </article>`;
+  }).join("") : `<div class="empty">No links match “${escapeHtml(q)}”.</div>`;
 }
 
 // The active operator currently holding a vehicle (the one-holder guard keeps this to one).
@@ -1429,20 +1581,7 @@ function render() {
     <button type="button" data-job-filter="__runs" title="Show recent runs"><span>Queued or running</span><strong>${queued}</strong></button>
     <button type="button" data-job-filter="__gaps" title="Show operators without a vehicle" class="${operatorsWithoutVehicle.length ? "attention" : ""}"><span>Ops without vehicle</span><strong>${operatorsWithoutVehicle.length}</strong></button>`;
 
-  if (el.unmatchedDriverList) {
-    const unmatched = state.unmatchedDrivers || [];
-    if (el.unmatchedCount) el.unmatchedCount.textContent = unmatched.length ? `· ${unmatched.length} pending` : "";
-    el.unmatchedDriverList.innerHTML = unmatched.length ? unmatched.map((d) => `
-      <article class="data-row run-row">
-        <div><strong>${escapeHtml(d.driver_name || d.platform_operator_id)}</strong><small>${escapeHtml(d.platform || "platform")}${d.driver_phone ? " · " + escapeHtml(d.driver_phone) : ""}${d.vehicle_plate ? " · " + escapeHtml(d.vehicle_plate) : ""}</small></div>
-        <div><span class="row-label">Retained</span><strong>${escapeHtml(d.days)} day${Number(d.days) === 1 ? "" : "s"}</strong><small>${escapeHtml(d.first_date)} → ${escapeHtml(d.last_date)}</small></div>
-        <div class="unmatched-map">
-          <select data-unmatched-operator>${operatorOptions(state.operators, "Select operator…")}</select>
-          <button type="button" data-resolve-unmatched data-account="${escapeHtml(d.platform_account_id)}" data-driver="${escapeHtml(d.platform_operator_id)}">Map &amp; backfill</button>
-        </div>
-      </article>
-    `).join("") : `<div class="empty">No unmapped platform drivers — every earning driver is mapped.</div>`;
-  }
+  renderMapping();
 
   el.rosterGapList.innerHTML = operatorsWithoutVehicle.length ? operatorsWithoutVehicle.map((operator) => `
     <article class="data-row run-row">
@@ -1814,7 +1953,9 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
   ,
     ops("/ops/v1/tracker/devices").catch(() => ({ configured: false, provider: null, device_count: 0, mapped_count: 0, devices: [] })),
     ops("/ops/v1/vehicle-positions").catch(() => ({ positions: [], no_feed: [] }))]);
-  const [leaderboardConfig, inspectionCompliance, fleetPolicy, deliveryCustomers, revenueSources, allocatedPrices, rampProfiles, cohorts, supervisorOnboardings, accommodation, integrationStatus, onboardingSettings, topPerformerSettings, unmatchedDrivers] = await Promise.all([
+  const mapCourierTo = lagosToday();
+  const mapCourierFrom = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const [leaderboardConfig, inspectionCompliance, fleetPolicy, deliveryCustomers, revenueSources, allocatedPrices, rampProfiles, cohorts, supervisorOnboardings, accommodation, integrationStatus, onboardingSettings, topPerformerSettings, unmatchedDrivers, platformRegistrations, courierAliases, courierSummary] = await Promise.all([
     ops("/ops/v1/leaderboard-config").catch(() => null),
     ops("/ops/v1/inspections/compliance").catch(() => null),
     ops("/ops/v1/fleet-policy").catch(() => null),
@@ -1828,7 +1969,10 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     ops("/ops/v1/integration-status").catch(() => ({ integrations: [] })),
     ops("/ops/v1/onboarding/settings").catch(() => ({ cohort_anchor_dow: 3 })),
     ops("/ops/v1/top-performer/settings").catch(() => ({ enabled: true, amount_ngn: 2000, threshold_ngn: 28000 })),
-    ops("/ops/v1/unmatched-drivers").catch(() => ({ data: [] }))
+    ops("/ops/v1/unmatched-drivers").catch(() => ({ data: [] })),
+    ops("/ops/v1/platform-registrations").catch(() => ({ data: [] })),
+    ops("/ops/v1/delivery-courier-aliases").catch(() => ({ data: [] })),
+    ops(`/ops/v1/delivery-imports/couriers?date_from=${mapCourierFrom}&date_to=${mapCourierTo}`).catch(() => ({ data: [] }))
   ]);
   const availableDates = [...new Set(allDailyPerformance.data.map((record) => String(record.record_date).slice(0, 10)))].sort().reverse();
   let dateFrom = el.dateFrom.value || el.dateTo.value || lagosToday();
@@ -1892,6 +2036,9 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     onboardingSettings: onboardingSettings || { cohort_anchor_dow: 3 },
     topPerformerSettings: topPerformerSettings || { enabled: true, amount_ngn: 2000, threshold_ngn: 28000 },
     unmatchedDrivers: (unmatchedDrivers && unmatchedDrivers.data) || [],
+    platformRegistrations: (platformRegistrations && platformRegistrations.data) || [],
+    courierAliases: (courierAliases && courierAliases.data) || [],
+    courierSummary: (courierSummary && courierSummary.data) || [],
     supervisorOnboardings: supervisorOnboardings.data,
     accommodation: accommodation.data,
     fleetPolicy,
@@ -2292,6 +2439,22 @@ el.allocatedPriceList.addEventListener("click", async (event) => {
 });
 
 el.unmatchedDriverList.addEventListener("click", async (event) => {
+  const dismiss = event.target.closest("[data-dismiss-unmatched]");
+  if (dismiss) {
+    const reason = window.prompt(`Dismiss "${dismiss.dataset.name}"'s retained revenue — this isn't our rider (test noise, another company, duplicate). Reason:`);
+    if (reason === null) return;
+    if (!reason.trim()) { showError(new Error("A reason is required to dismiss.")); return; }
+    dismiss.disabled = true;
+    try {
+      const res = await ops("/ops/v1/unmatched-drivers/dismiss", {
+        method: "POST",
+        headers: { "Idempotency-Key": key("dismiss-unmatched") },
+        body: JSON.stringify({ platform_account_id: dismiss.dataset.account, platform_operator_id: dismiss.dataset.driver, reason: reason.trim() })
+      });
+      await refresh(`Dismissed ${res.dismissed || 0} retained record${(res.dismissed || 0) === 1 ? "" : "s"}.`);
+    } catch (error) { dismiss.disabled = false; showError(error); }
+    return;
+  }
   const btn = event.target.closest("[data-resolve-unmatched]");
   if (!btn) return;
   const select = btn.closest("article").querySelector("[data-unmatched-operator]");
@@ -2306,6 +2469,34 @@ el.unmatchedDriverList.addEventListener("click", async (event) => {
     });
     await refresh(`Mapped — backfilled ${res.replayed || 0} day${(res.replayed || 0) === 1 ? "" : "s"} of revenue.`);
   } catch (error) { btn.disabled = false; showError(error); }
+});
+
+// Map a Speedaf courier name to an operator (site-scoped).
+el.mappingCourierList?.addEventListener("click", async (event) => {
+  const btn = event.target.closest("[data-map-courier]");
+  if (!btn) return;
+  const select = btn.closest("article").querySelector("[data-courier-operator]");
+  const operatorId = select && select.value;
+  if (!operatorId) { showError(new Error("Pick an operator to map this courier to.")); return; }
+  btn.disabled = true;
+  try {
+    const res = await ops("/ops/v1/delivery-courier-aliases", {
+      method: "POST",
+      headers: { "Idempotency-Key": key("map-courier") },
+      body: JSON.stringify({ courier_name: btn.dataset.courier, delivery_site: btn.dataset.site || null, operator_id: operatorId })
+    });
+    const moved = res && res.backfill && res.backfill.days ? ` — recomputed ${res.backfill.days} day${res.backfill.days === 1 ? "" : "s"}` : "";
+    await refresh(`Courier mapped${moved}.`);
+  } catch (error) { btn.disabled = false; showError(error); }
+});
+
+// Mapping registry: live filter + coverage-tile jumps.
+el.mappingRegistrySearch?.addEventListener("input", () => renderMappingRegistry());
+el.mappingCoverage?.addEventListener("click", (event) => {
+  const tile = event.target.closest("[data-map-jump]");
+  if (!tile) return;
+  const panel = document.getElementById(tile.dataset.mapJump);
+  if (panel) { panel.open = true; panel.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
 });
 
 // Edit a specific policy version: load that exact row into its form, open the

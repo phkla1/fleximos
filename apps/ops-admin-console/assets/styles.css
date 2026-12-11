@@ -460,3 +460,12 @@ main { max-width: 1240px; }
 /* Unmapped-driver resolution row: operator picker + map button inline */
 .unmatched-map { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .unmatched-map select { max-width: 260px; }
+.unmatched-map button.ghost.danger { color: #9a2b2b; border-color: #e3bcbc; font-weight: 700; }
+
+/* Mapping surface */
+.map-search { width: 100%; max-width: 420px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.map-suggest-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: #eef4ff; color: #1c4e80; font-size: 11px; font-weight: 800; }
+.map-suggest-chip small { font-weight: 600; opacity: .8; }
+.map-flag { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; background: #fdeeee; color: #9a2b2b; font-size: 11px; font-weight: 800; }
+.map-none strong { color: var(--muted); font-weight: 750; }
+.moved-note { color: var(--muted); font-style: italic; }

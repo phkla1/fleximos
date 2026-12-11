@@ -1096,6 +1096,31 @@ export class OpsController {
 
   @ApiTags("Ingestion")
   @ApiBearerAuth()
+  @Get("ops/v1/platform-registrations")
+  @ApiOperation({ summary: "Every operator↔platform registration with amoeba + last activity (Mapping surface; ops-admin/HR)" })
+  async platformRegistrations(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return { data: await this.ops.listAllPlatformRegistrations(), next_cursor: null };
+  }
+
+  @ApiTags("Ingestion")
+  @ApiBearerAuth()
+  @Post("ops/v1/unmatched-drivers/dismiss")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Dismiss a quarantined driver's revenue with a reason, instead of resolving to an operator (ops-admin/HR)" })
+  async dismissUnmatchedDriver(
+    @Req() req: Request,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.ops.dismissUnmatchedDriver(body, actor.person_id));
+  }
+
+  @ApiTags("Ingestion")
+  @ApiBearerAuth()
   @Post("ops/v1/ingestion-runs")
   async ingestDailyRecords(
     @Req() req: Request,
