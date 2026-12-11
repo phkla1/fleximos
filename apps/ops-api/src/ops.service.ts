@@ -627,6 +627,9 @@ export class OpsService {
       updated.accommodation_unit_id = null;
       // Deactivation removes the operator from their amoeba (and site/supervisor) so
       // they no longer appear as a team member anywhere; reactivation re-assigns them.
+      // Remember the amoeba they are leaving so their dated revenue still credits that
+      // team in historical reports (see last_amoeba_id / amoebaDailyRollup).
+      if (current.amoeba_id) updated.last_amoeba_id = current.amoeba_id;
       updated.amoeba_id = null;
       updated.site_id = null;
       updated.supervisor_person_id = null;
@@ -644,7 +647,8 @@ export class OpsService {
         operator_type = $2, operator_status = $3, amoeba_id = $4, site_id = $5,
         supervisor_person_id = $6, vehicle_id = $7, daily_revenue_target_ngn = $8,
         activated_at = $9, deactivated_at = $10, operator_class = $12,
-        accommodation_unit_id = $13, accommodated = $14, updated_at = $11
+        accommodation_unit_id = $13, accommodated = $14, last_amoeba_id = $15,
+        updated_at = $11
        WHERE operator_id = $1`,
       [
         operatorId,
@@ -660,7 +664,8 @@ export class OpsService {
         updated.updated_at,
         updated.operator_class || "rider",
         updated.accommodation_unit_id ?? null,
-        !!updated.accommodated
+        !!updated.accommodated,
+        updated.last_amoeba_id ?? null
       ]
     );
     await this.audit("operator.updated", "operator", operatorId, current, body);
@@ -3006,8 +3011,13 @@ export class OpsService {
     const params: unknown[] = [from, to];
     const clauses = [`d.record_date BETWEEN $1 AND $2`];
     this.addScope(clauses, params, scope);
+    // Attribute each dated record to the operator's amoeba, falling back to the
+    // amoeba they were in when deactivated. A departed rider's records are dated, so
+    // they only appear for the days he actually worked (the window does the rest);
+    // without the fallback his revenue would drop into a null/"unassigned" bucket the
+    // moment he left, silently stripping it from the team he earned it for.
     return this.db.many(
-      `SELECT o.amoeba_id, d.record_date::text AS record_date,
+      `SELECT COALESCE(o.amoeba_id, o.last_amoeba_id) AS amoeba_id, d.record_date::text AS record_date,
         SUM(d.ride_revenue_ngn) AS ride_revenue_ngn,
         SUM(d.net_earnings_ngn) AS net_earnings_ngn,
         SUM(d.trips_completed) AS trips_completed,
@@ -3015,7 +3025,7 @@ export class OpsService {
        FROM ops_platform_daily_records d
        JOIN ops_operators o ON o.operator_id = d.operator_id
        WHERE ${clauses.join(" AND ")}
-       GROUP BY o.amoeba_id, d.record_date
+       GROUP BY COALESCE(o.amoeba_id, o.last_amoeba_id), d.record_date
        ORDER BY d.record_date ASC`,
       params
     );

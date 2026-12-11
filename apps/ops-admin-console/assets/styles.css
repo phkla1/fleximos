@@ -468,4 +468,6 @@ main { max-width: 1240px; }
 .map-suggest-chip small { font-weight: 600; opacity: .8; }
 .map-flag { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; background: #fdeeee; color: #9a2b2b; font-size: 11px; font-weight: 800; }
 .map-none strong { color: var(--muted); font-weight: 750; }
+.map-pool { opacity: .85; background: repeating-linear-gradient(135deg, transparent, transparent 7px, rgba(0,0,0,.015) 7px, rgba(0,0,0,.015) 14px); }
+.map-pool strong { color: var(--muted); }
 .moved-note { color: var(--muted); font-style: italic; }

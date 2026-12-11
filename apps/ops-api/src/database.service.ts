@@ -46,6 +46,14 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ALTER TABLE ops_operators
         ADD COLUMN IF NOT EXISTS monnify_reserved_account TEXT;
 
+      -- Remember the amoeba an operator was in when they were deactivated. We clear
+      -- amoeba_id on deactivation (so they vanish from the live roster/board and free
+      -- their bed), but their dated revenue must still credit the team they worked
+      -- under. Historical revenue-by-amoeba views attribute via COALESCE(amoeba_id,
+      -- last_amoeba_id); present-tense "who is on the team" views ignore it.
+      ALTER TABLE ops_operators
+        ADD COLUMN IF NOT EXISTS last_amoeba_id TEXT;
+
       CREATE UNIQUE INDEX IF NOT EXISTS idx_ops_operator_monnify_account
         ON ops_operators(monnify_reserved_account)
         WHERE monnify_reserved_account IS NOT NULL;

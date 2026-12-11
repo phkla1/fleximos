@@ -718,10 +718,20 @@ function renderMapping() {
   // Pending queue — ride drivers earning with no link, newest first.
   if (el.mappingQueueCount) el.mappingQueueCount.textContent = unmatched.length ? `· ${unmatched.length} pending` : "";
   if (el.unmatchedCount) el.unmatchedCount.textContent = unmatched.length ? `· ${unmatched.length} pending` : "";
+  // Every Bolt/Speedaf driver in our feeds is ours — current or former — so a
+  // departed rider must be selectable, otherwise his quarantined revenue could only
+  // be dropped. Former operators are offered in their own group; once picked, backfill
+  // credits their last-known amoeba (see last_amoeba_id).
   const sortedOps = activeOps.map((o) => ({ id: o.operator_id, name: nameForPerson(o.person_id) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const opOptions = (selId) => `<option value="">Select operator…</option>` + sortedOps.map((o) =>
-    `<option value="${escapeHtml(o.id)}" ${o.id === selId ? "selected" : ""}>${escapeHtml(o.name)}</option>`).join("");
+  const sortedFormer = operators.filter((o) => o.operator_status !== "active")
+    .map((o) => ({ id: o.operator_id, name: nameForPerson(o.person_id) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const opOptions = (selId) => `<option value="">Select operator…</option>`
+    + sortedOps.map((o) => `<option value="${escapeHtml(o.id)}" ${o.id === selId ? "selected" : ""}>${escapeHtml(o.name)}</option>`).join("")
+    + (sortedFormer.length ? `<optgroup label="Former operators">`
+        + sortedFormer.map((o) => `<option value="${escapeHtml(o.id)}" ${o.id === selId ? "selected" : ""}>${escapeHtml(o.name)} · former</option>`).join("")
+        + `</optgroup>` : "");
   el.unmatchedDriverList.innerHTML = unmatched.length ? unmatched.map((d) => {
     const s = suggestFor(d);
     const chip = s ? `<span class="map-suggest-chip" title="matched by ${s.how}">suggested: ${escapeHtml(nameForPerson(s.op.person_id))} <small>(${s.how})</small></span>` : "";
@@ -733,16 +743,22 @@ function renderMapping() {
           ${chip}
           <select data-unmatched-operator>${opOptions(s ? s.op.operator_id : "")}</select>
           <button type="button" data-resolve-unmatched data-account="${escapeHtml(d.platform_account_id)}" data-driver="${escapeHtml(d.platform_operator_id)}">Map &amp; backfill</button>
-          <button type="button" class="ghost danger" data-dismiss-unmatched data-account="${escapeHtml(d.platform_account_id)}" data-driver="${escapeHtml(d.platform_operator_id)}" data-name="${escapeHtml(d.driver_name || d.platform_operator_id)}">Dismiss</button>
+          <button type="button" class="ghost" data-dismiss-unmatched data-account="${escapeHtml(d.platform_account_id)}" data-driver="${escapeHtml(d.platform_operator_id)}" data-name="${escapeHtml(d.driver_name || d.platform_operator_id)}" title="Keeps the revenue retained and queryable; does not delete it. Use when it can't be attributed to an operator.">Park</button>
         </div>
       </article>`;
   }).join("") : `<div class="empty">No drivers in the queue — every earning driver is linked to an operator.</div>`;
 
   // Delivery couriers (Speedaf): unmapped courier names seen in recent imports.
   if (el.mappingCourierList) {
-    const couriers = (state.courierSummary || []).filter((c) => !c.operator_id);
+    const unassigned = (state.courierSummary || []).filter((c) => !c.operator_id);
+    // Pool/catch-all names (e.g. FLEXI QUTES) can't be pinned to one rider. Split them
+    // out of the mappable queue into a reference-only line: the waybills stay retained
+    // in raw and are queryable, they're just not attributed to a person. (The pool
+    // practice is being retired.)
+    const couriers = unassigned.filter((c) => !c.is_pool);
+    const pool = unassigned.filter((c) => c.is_pool);
     if (el.mappingCourierCount) el.mappingCourierCount.textContent = couriers.length ? `· ${couriers.length} unmapped` : "";
-    el.mappingCourierList.innerHTML = couriers.length ? couriers.map((c) => {
+    const rowsHtml = couriers.length ? couriers.map((c) => {
       const s = c.courier_display ? opByName.get(mapNameKey(c.courier_display)) : null;
       const chip = s ? `<span class="map-suggest-chip" title="matched by name">suggested: ${escapeHtml(nameForPerson(s.person_id))} <small>(name)</small></span>` : "";
       return `
@@ -756,6 +772,14 @@ function renderMapping() {
           </div>
         </article>`;
     }).join("") : `<div class="empty">No unmapped Speedaf couriers in the last 30 days.</div>`;
+    const poolWb = pool.reduce((n, c) => n + Number(c.waybills || 0), 0);
+    const poolHtml = pool.length ? `
+      <article class="data-row map-pool">
+        <div><strong>Pool / catch-all${pool.length > 1 ? ` · ${pool.length} names` : ""}</strong><small>${pool.map((c) => escapeHtml(c.courier_display || c.courier_norm)).join(", ")}</small></div>
+        <div><span class="row-label">Reference only</span><strong>${poolWb} waybill${poolWb === 1 ? "" : "s"}</strong><small>retained in raw, not attributed</small></div>
+        <div class="map-none"><strong>Shared pool — not mapped to one rider (being retired)</strong></div>
+      </article>` : "";
+    el.mappingCourierList.innerHTML = rowsHtml + poolHtml;
   }
 
   renderMappingRegistry();
@@ -2441,9 +2465,9 @@ el.allocatedPriceList.addEventListener("click", async (event) => {
 el.unmatchedDriverList.addEventListener("click", async (event) => {
   const dismiss = event.target.closest("[data-dismiss-unmatched]");
   if (dismiss) {
-    const reason = window.prompt(`Dismiss "${dismiss.dataset.name}"'s retained revenue — this isn't our rider (test noise, another company, duplicate). Reason:`);
+    const reason = window.prompt(`Park "${dismiss.dataset.name}" — the revenue stays retained and queryable, it just won't be attributed to an operator. Use this only when it genuinely can't be mapped to anyone (not even a former rider). Reason:`);
     if (reason === null) return;
-    if (!reason.trim()) { showError(new Error("A reason is required to dismiss.")); return; }
+    if (!reason.trim()) { showError(new Error("A reason is required to park this record.")); return; }
     dismiss.disabled = true;
     try {
       const res = await ops("/ops/v1/unmatched-drivers/dismiss", {
