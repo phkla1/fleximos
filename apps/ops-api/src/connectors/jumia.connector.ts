@@ -147,17 +147,25 @@ export function parseEventDate(value: unknown): string | null {
 
 // Map raw scraped column objects -> typed rows. Keys match the portal column
 // headers (lower_snake); the scraper produces these.
+// The live portal returns camelCase with some nested {name} objects; older
+// fixtures use flat snake_case. Read the live shape first, fall back to fixtures.
+function nameOf(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v === "object") { const n = (v as any).name; return n != null ? String(n).trim() : null; }
+  const s = String(v).trim();
+  return s === "" || s === "-" ? null : s;
+}
 export function toPackageRow(o: Record<string, unknown>): JumiaPackageRow {
-  const rider = o.rider_name != null ? String(o.rider_name).trim() : null;
+  const rider = nameOf(o.driver) ?? (o.rider_name != null ? String(o.rider_name).trim() : null);
   return {
-    tracking_number: String(o.tracking_number ?? "").trim(),
-    stop_id: String(o.related_entity ?? o.stop_id ?? "").trim(),
-    service_code: o.service_code != null ? String(o.service_code).trim() : null,
-    payment_method: o.payment_method != null ? String(o.payment_method).trim() : null,
+    tracking_number: String(o.trackingNumber ?? o.tracking_number ?? "").trim(),
+    stop_id: String(o.stopId ?? o.related_entity ?? o.stop_id ?? "").trim(),
+    service_code: o.serviceCode != null ? String(o.serviceCode).trim() : (o.service_code != null ? String(o.service_code).trim() : null),
+    payment_method: nameOf(o.paymentMethod) ?? (o.payment_method != null ? String(o.payment_method).trim() : null),
     size: o.size != null ? String(o.size).trim() : null,
     zone: o.zone != null ? String(o.zone).trim() : null,
-    event_date: parseEventDate(o.event_date),
-    node_name: o.node_name != null ? String(o.node_name).trim() : null,
+    event_date: parseEventDate(o.eventDate ?? o.event_date),
+    node_name: nameOf(o.node) ?? (o.node_name != null ? String(o.node_name).trim() : null),
     rider_name: rider,
     rider_name_norm: rider ? normName(rider) : null,
     raw: o
@@ -165,16 +173,16 @@ export function toPackageRow(o: Record<string, unknown>): JumiaPackageRow {
 }
 
 export function toTransactionRow(o: Record<string, unknown>): JumiaTransactionRow {
-  const type = o.transaction_type != null ? String(o.transaction_type).trim() : null;
+  const type = o.type != null ? String(o.type).trim() : (o.transaction_type != null ? String(o.transaction_type).trim() : null);
   return {
-    transaction_number: String(o.transaction_number ?? "").trim(),
-    invoice_number: o.invoice_number != null ? String(o.invoice_number).trim() : null,
-    stop_id: String(o.related_entity ?? o.stop_id ?? "").trim(),
+    transaction_number: String(o.number ?? o.transaction_number ?? "").trim(),
+    invoice_number: o.invoiceNumber != null ? String(o.invoiceNumber).trim() : (o.invoice_number != null ? String(o.invoice_number).trim() : null),
+    stop_id: String(o.stopId ?? o.related_entity ?? o.stop_id ?? "").trim(),
     transaction_type: type,
     type_norm: type ? normType(type) : null,
-    type_level: o.type_level != null ? String(o.type_level).trim() : null,
-    transaction_date: parseEventDate(o.transaction_date),
-    total_amount_ngn: parseAmount(o.total_amount),
+    type_level: o.typeLevel != null ? String(o.typeLevel).trim() : (o.type_level != null ? String(o.type_level).trim() : null),
+    transaction_date: parseEventDate(o.createdAt ?? o.transaction_date),
+    total_amount_ngn: parseAmount(o.amount ?? o.total_amount),
     notes: o.notes != null && String(o.notes).trim() !== "-" ? String(o.notes).trim() : null,
     raw: o
   };
@@ -339,37 +347,50 @@ export class JumiaConnector {
   // collects the backend JSON the tables render from (our own session reading its
   // own responses; no credential handling). Selectors/endpoints/pagination to be
   // confirmed in the one assisted-session run before this is armed.
+  // Live-validated 12 Dec 2026. The portal is an Angular SPA: each surface is an
+  // infinite-scroll table that fetches the NEXT limit/offset page when the table
+  // container is scrolled near its bottom (a `scroll` event on div.table-container
+  // — a synthetic mouse-wheel does NOT trip it; export is broken; there is no
+  // paginator). We never call the backend API ourselves; we drive the UI and read
+  // the responses the SPA itself makes. Lists come back most-recent-first, so we
+  // stop scrolling a dated surface once its oldest loaded row predates the window.
+  private readonly PKG_RE = /hmt-stops\/api\/partners\/[^/]+\/packages/;
+  private readonly TXN_RE = /invoicing\/api\/v1\/partners\/[^/]+\/transactions(\?|$)/; // NOT …/transactions/types
+  private readonly DRV_RE = /skydrivers\/api\/v1\/partners\/[^/]+\/drivers(\?|$)/;
+
   private async scrapeDay(eventDate: string): Promise<JumiaDay> {
     if (!this.config.sessionFile) throw new Error("Jumia: no session file configured; capture a login session first.");
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({ headless: true });
     try {
-      const context = await browser.newContext({ storageState: this.config.sessionFile });
+      const context = await browser.newContext({ storageState: this.config.sessionFile, viewport: { width: 1500, height: 1000 } });
       const page = await context.newPage();
 
-      // Capture the backend JSON responses the SPA fetches (api-*-services.jumia.com).
+      // Capture the backend JSON responses the SPA fetches, routed by exact endpoint
+      // (loose matching would fold the transaction-TYPES list into transactions).
       const captured: { packages: any[]; transactions: any[]; drivers: any[] } = { packages: [], transactions: [], drivers: [] };
       page.on("response", async (res: any) => {
         const url = res.url();
-        if (!/jumia\.(com|services)/.test(url) || !res.ok()) return;
+        if (!res.ok()) return;
+        const isPkg = this.PKG_RE.test(url), isTxn = this.TXN_RE.test(url), isDrv = this.DRV_RE.test(url);
+        if (!isPkg && !isTxn && !isDrv) return;
         let body: any; try { body = await res.json(); } catch { return; }
         const rows = Array.isArray(body) ? body : (body?.data || body?.content || body?.items || []);
         if (!Array.isArray(rows) || !rows.length) return;
-        if (/package|stop|parcel/i.test(url)) captured.packages.push(...rows);
-        else if (/transaction|finance|invoic/i.test(url)) captured.transactions.push(...rows);
-        else if (/driver/i.test(url)) captured.drivers.push(...rows);
+        if (isPkg) captured.packages.push(...rows);
+        else if (isTxn) captured.transactions.push(...rows);
+        else if (isDrv) captured.drivers.push(...rows);
       });
 
-      // Packages + transactions for the day, and the full driver roster. The exact
-      // nav (event-date filter, pagination to completion) is finalised live; the UI
-      // filters by Event Date (packages) and a date range (transactions), and the
-      // RELATED ENTITY param is `stopId`.
-      await page.goto(`${this.config.baseUrl}/package-details`, { waitUntil: "networkidle", timeout: 45000 });
-      // TODO(live): apply Event Date = eventDate, page through all results.
-      await page.goto(`${this.config.baseUrl}/transaction-details`, { waitUntil: "networkidle", timeout: 45000 });
-      // TODO(live): apply date range covering eventDate, page through all results.
-      await page.goto(`${this.config.baseUrl}/drivers`, { waitUntil: "networkidle", timeout: 45000 });
-      // TODO(live): page through the full roster.
+      // Window start: the connector re-pulls a rolling window each run, so stragglers
+      // (e.g. a fee posted a day late) are caught by a later idempotent run.
+      const ws = new Date(eventDate + "T00:00:00Z");
+      ws.setUTCDate(ws.getUTCDate() - Math.max(0, this.config.windowDays - 1));
+      const windowStart = ws.toISOString().slice(0, 10);
+
+      await this.loadAll(page, "/package-details", () => captured.packages, (r) => String(r.eventDate || "").slice(0, 10), windowStart);
+      await this.loadAll(page, "/transaction-details", () => captured.transactions, (r) => String(r.createdAt || "").slice(0, 10), windowStart);
+      await this.loadAll(page, "/drivers", () => captured.drivers, null, null); // full roster, no date window
 
       return {
         event_date: eventDate,
@@ -379,6 +400,40 @@ export class JumiaConnector {
       };
     } finally {
       await browser.close();
+    }
+  }
+
+  // Navigate to a surface and scroll its table until the SPA stops loading new rows
+  // (end of data) or, for a dated surface, until the oldest loaded row predates the
+  // window. Safe caps bound every loop so a UI change can never hang the job.
+  private async loadAll(
+    page: any, path: string,
+    getRows: () => any[],
+    dateOf: ((r: any) => string) | null,
+    windowStart: string | null
+  ): Promise<void> {
+    await page.goto(`${this.config.baseUrl}${path}`, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.waitForTimeout(6000); // first page of results
+    let stable = 0;
+    for (let i = 0; i < 80; i++) {
+      const before = getRows().length;
+      await page.evaluate(() => {
+        const el = (document.querySelector("div.table-container") || document.querySelector("table")?.parentElement) as HTMLElement | null;
+        if (!el) return;
+        el.scrollTop = Math.min(el.scrollTop + 600, el.scrollHeight);
+        el.dispatchEvent(new Event("scroll", { bubbles: true }));
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 150) {
+          el.scrollTop = el.scrollHeight;
+          el.dispatchEvent(new Event("scroll", { bubbles: true }));
+        }
+      }).catch(() => {});
+      await page.waitForTimeout(2300);
+      const rows = getRows();
+      if (rows.length === before) { if (++stable >= 3) break; } else stable = 0;
+      if (dateOf && windowStart && rows.length) {
+        const oldest = rows.map(dateOf).filter(Boolean).sort()[0];
+        if (oldest && oldest < windowStart) break;
+      }
     }
   }
 }
