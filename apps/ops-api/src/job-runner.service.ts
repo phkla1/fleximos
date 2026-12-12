@@ -7,6 +7,7 @@ import { NotificationService } from "./notification.service.js";
 import { TrackerIngestService } from "./tracker-ingest.service.js";
 import { DeliveriesImportService } from "./deliveries-import.service.js";
 import { IndriveIngestService } from "./indrive-ingest.service.js";
+import { JumiaIngestService } from "./jumia-ingest.service.js";
 import { TopPerformerService } from "./top-performer.service.js";
 
 type JobRun = {
@@ -27,6 +28,7 @@ export class JobRunnerService {
     @Inject(TrackerIngestService) private readonly trackerIngest: TrackerIngestService,
     @Inject(DeliveriesImportService) private readonly deliveryImports: DeliveriesImportService,
     @Inject(IndriveIngestService) private readonly indriveIngest: IndriveIngestService,
+    @Inject(JumiaIngestService) private readonly jumiaIngest: JumiaIngestService,
     @Inject(PacingService) private readonly pacing: PacingService,
     @Inject(TopPerformerService) private readonly topPerformer: TopPerformerService
   ) {}
@@ -98,6 +100,14 @@ export class JobRunnerService {
       const result: any = await this.indriveIngest.pull(date);
       await this.alertUnmatchedDrivers();
       await this.alertMissingGmv();
+      return { received: Number(result.received || 0), upserted: Number(result.mapped || 0), rejected: Number(result.unmapped || 0) };
+    }
+    if (run.job_name === "jumia-operational-ingest") {
+      const result: any = await this.jumiaIngest.pull(date);
+      // Unmapped riders quarantine through the shared path; these two cover the
+      // Jumia-specific signals the aggregate surfaces.
+      await this.alertUnmatchedDrivers();
+      await this.alertJumiaMultiRiderEntities();
       return { received: Number(result.received || 0), upserted: Number(result.mapped || 0), rejected: Number(result.unmapped || 0) };
     }
     if (run.job_name === "distance-daily-retry") return this.trackerIngest.backfillMissing(date, 7);
@@ -256,6 +266,42 @@ export class JobRunnerService {
         );
       }
     }
+  }
+
+  // Owner guard: a Jumia RELATED ENTITY that maps to more than one rider breaks the
+  // one-stop-one-rider assumption the whole revenue join rests on. The ingest holds
+  // those entities out of the rollup and records them; alert ops-admin once each so
+  // it is handled, never silently misattributed. Runs only after the Jumia pull, so
+  // the table exists.
+  private async alertJumiaMultiRiderEntities() {
+    const open = await this.db.many<any>(
+      `SELECT stop_id, event_date::text AS d, riders, gross_ngn
+       FROM ops_jumia_entity_flags WHERE status = 'open' AND alerted_at IS NULL`
+    );
+    if (!open.length) return;
+    const admins = await this.ops.adminRecipients();
+    for (const row of open) {
+      const riders = Array.isArray(row.riders) ? row.riders : [];
+      for (const person of admins) {
+        await this.notifications.queue(
+          person,
+          "in_app",
+          {
+            type: "jumia_multi_rider_entity",
+            platform: "jumia",
+            stop_id: row.stop_id,
+            record_date: row.d,
+            riders,
+            gross_ngn: Number(row.gross_ngn || 0),
+            message: `Jumia stop ${row.stop_id} on ${row.d} maps to ${riders.length} riders (${riders.join(", ")}) — its ₦${Math.round(Number(row.gross_ngn || 0)).toLocaleString()} is held out of the rollup until resolved, not split.`
+          },
+          `jumia_multi_rider:${row.stop_id}:${person}`
+        );
+      }
+    }
+    await this.db.exec(
+      "UPDATE ops_jumia_entity_flags SET alerted_at = NOW() WHERE status = 'open' AND alerted_at IS NULL"
+    );
   }
 
   private async evaluateAlerts(date: string) {

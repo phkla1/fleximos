@@ -3,6 +3,7 @@ import { OpsService } from "./ops.service.js";
 import { createTrackerConnectors } from "./connectors/tracker.factory.js";
 import { speedafConfigFromEnv } from "./connectors/speedaf.connector.js";
 import { indriveConfigFromEnv } from "./connectors/indrive.connector.js";
+import { jumiaConfigFromEnv } from "./connectors/jumia.connector.js";
 
 type DueJob = {
   jobName: string;
@@ -70,6 +71,12 @@ export class SchedulerService {
     // and any late sheet update self-heals. Off unless the SA creds are set, so an
     // unconfigured server never queues a failing run.
     if (indriveConfigFromEnv() && minute === 0) add("indrive-operational-ingest");
+    // Jumia partner portal (no API) — hourly, 24/7, scraped with a persisted session.
+    // The pull re-reads the day and upserts idempotently (packages/transactions by
+    // their natural keys, the daily rollup per rider/day), so repeated runs self-heal.
+    // Off unless configured (a session file or a test fixture), so an unconfigured
+    // server never queues a failing run.
+    if (jumiaConfigFromEnv() && minute === 0) add("jumia-operational-ingest");
     if (minute % 15 === 0 && hour >= 7 && hour <= 22) add("alert-watchdog");
     if (minute % 5 === 0) add("notification-dispatch");
     if (hour === 19 && minute === 15) add("daily-report-generate");
