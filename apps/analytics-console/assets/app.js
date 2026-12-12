@@ -121,12 +121,14 @@ function totalsFrom(rows) {
     const type = row.platform_vehicle_type || row.vehicle_type || row.platforms?.find((item) => item.vehicle_type)?.vehicle_type;
     totals.netEarnings += value;
     totals.expected += Number(row.expected_revenue_ngn || 0);
+    // The fixed full-day bar (pace-to-now is `expected`; this is the whole-period target).
+    totals.fullTarget += Number(row.range_revenue_target_ngn || 0);
     totals.trips += Number(row.trips_completed || 0);
     totals.hours += Number(row.hours_online || 0);
     if (type === "car") totals.cars += value;
     if (type === "motorbike") totals.bikes += value;
     return totals;
-  }, { netEarnings: 0, expected: 0, trips: 0, hours: 0, cars: 0, bikes: 0 });
+  }, { netEarnings: 0, expected: 0, fullTarget: 0, trips: 0, hours: 0, cars: 0, bikes: 0 });
 }
 
 function cssWidth(value) {
@@ -219,7 +221,7 @@ function exportAnalyticsCsv() {
     "",
     team.variance,
     team.variance < 0 ? "shortfall" : team.variance > 0 ? "credit" : "clear",
-    `${team.active}/${team.rows.length} active`,
+    `${team.active}/${team.onPathCount} active`,
     ""
   ]);
   const operatorRows = state.operatorRows.map((row) => [
@@ -500,7 +502,7 @@ function renderAmoebaComparison(amoebas) {
   el.amoebaComparisonChart.innerHTML = amoebas.length ? `
     <div class="comparison-chart">
       ${amoebas.map((team, index) => {
-        const utilisation = team.rows.length ? team.active / team.rows.length * 100 : 0;
+        const utilisation = team.onPathCount ? team.active / team.onPathCount * 100 : 0;
         const varianceLabel = team.variance < 0 ? "shortfall" : team.variance > 0 ? "credit" : "clear";
         const pace = team.expected ? team.netEarnings / team.expected * 100 : 0;
         const heTarget = labourCostPerHour || Math.max(1, team.efficiency);
@@ -736,28 +738,37 @@ function render() {
   el.attentionList.innerHTML = attention.map(([id, label, count, kind]) => `<button type="button" class="checklist-action" data-detail-type="attention" data-detail-id="${escapeHtml(id)}"><span>${escapeHtml(label)}</span><strong class="${kind}">${count}</strong></button>`).join("");
 
   const amoebas = groupByAmoeba(periodBoardRows).map((team) => {
+    // Headcount realignment: the denominator is the on-path (mapped) population —
+    // the same set the target is built from. Unmapped operators are counted
+    // separately as "pending" and never dilute utilisation or the bar.
+    const onPathRows = team.rows.filter((item) => item.on_revenue_path !== false);
+    const pending = team.rows.length - onPathRows.length;
     const teamTotals = totalsFrom(team.rows);
-    const active = team.rows.filter((item) => liveStatus(item.current_status)).length;
-    const expectedHours = team.rows.length * expectedHoursPerOperator * selectedPeriodDays;
+    const active = onPathRows.filter((item) => liveStatus(item.current_status)).length;
+    const expectedHours = onPathRows.length * expectedHoursPerOperator * selectedPeriodDays;
     const efficiency = expectedHours ? teamTotals.netEarnings / expectedHours : 0;
     const cashRows = state.cashStatus.filter((item) => item.amoeba_id === team.amoeba);
     const variance = cashRows.reduce((sum, row) => sum + Number(row.net_position_ngn || 0), 0);
     const alerts = openAlerts.filter((item) => item.amoeba_id === team.amoeba).length;
-    const utilisationScore = team.rows.length ? active / team.rows.length * 100 : 0;
+    const utilisationScore = onPathRows.length ? active / onPathRows.length * 100 : 0;
     const paceScore = teamTotals.expected ? Math.min(125, teamTotals.netEarnings / teamTotals.expected * 100) : 0;
     const heTarget = labour.effectiveHourlyCost || labourCostPerHour || efficiency || 1;
     const heScore = Math.min(125, heTarget ? efficiency / heTarget * 100 : 0);
     const cashScore = variance < 0 ? 0 : 100;
     const score = paceScore * 0.35 + heScore * 0.25 + utilisationScore * 0.25 + cashScore * 0.15 - Math.min(20, alerts * 5);
-    return { ...team, ...teamTotals, active, efficiency, variance, alerts, score: Math.max(0, Math.min(100, score)) };
+    return { ...team, ...teamTotals, active, onPathCount: onPathRows.length, pending, efficiency, variance, alerts, score: Math.max(0, Math.min(100, score)) };
   }).sort((a, b) => b.score - a.score || b.netEarnings - a.netEarnings);
   state.amoebaSummaries = amoebas;
   renderAmoebaComparison(amoebas);
 
   el.amoebaPortfolio.innerHTML = amoebas.length ? amoebas.map((team) => {
+    // Progress is against the FIXED full-day target (the stable bar). Pace-to-now is
+    // shown as a separate marker so a mid-day partial never reads as a floating bar.
+    const barValue = team.fullTarget ? team.netEarnings / team.fullTarget * 100 : 0;
     const paceValue = team.expected ? team.netEarnings / team.expected * 100 : 0;
     const statusClass = team.score >= 75 ? "strong" : team.score >= 50 ? "attention" : "critical";
     const detailKey = `${team.supervisor}:${team.amoeba}`;
+    const pendingNote = team.pending ? ` <span class="muted">· ${team.pending} pending mapping</span>` : "";
     return `<article class="summary-card ${statusClass} interactive-card" role="button" tabindex="0" data-detail-type="amoeba" data-detail-id="${escapeHtml(detailKey)}" aria-label="Open ${escapeHtml(amoebaName(team.amoeba))} details">
       <div class="card-heading">
         <div><strong>${escapeHtml(personName(team.supervisor))}</strong><small>${escapeHtml(amoebaName(team.amoeba))} · Amoeba owner</small></div>
@@ -766,11 +777,11 @@ function render() {
       <div class="card-kpis">
         <span><strong>${money(team.netEarnings)}</strong> Net Earnings</span>
         <span><strong>${money(team.efficiency)}/h</strong> HE</span>
-        <span><strong>${team.active}/${team.rows.length}</strong> utilisation</span>
+        <span><strong>${team.active}/${team.onPathCount}</strong> utilisation${pendingNote}</span>
         <span><strong>${money(team.variance)}</strong> cash variance</span>
       </div>
-      <div class="progress-label"><span>${money(team.netEarnings)} vs ${money(team.expected)} target</span><strong>${percent(paceValue)}</strong></div>
-      <div class="progress-track"><span style="width:${cssWidth(paceValue)}"></span></div>
+      <div class="progress-label"><span>${money(team.netEarnings)} vs ${money(team.fullTarget)} full-day target</span><strong>${percent(paceValue)} of pace</strong></div>
+      <div class="progress-track"><span style="width:${cssWidth(barValue)}"></span></div>
     </article>`;
   }).join("") : '<div class="empty">No amoebas are visible in this scope.</div>';
 
@@ -959,7 +970,7 @@ function showAmoebaDetail(id) {
   const priorWeek = totalsFrom(performanceForOperatorIds(state.priorWeekPerformance, operatorIds));
   const utilisation = team.rows.length ? team.active / team.rows.length * 100 : 0;
   const pace = team.expected ? team.netEarnings / team.expected * 100 : 0;
-  const labour = labourModel(team.netEarnings, team.rows.length * expectedHoursPerOperator);
+  const labour = labourModel(team.netEarnings, team.onPathCount * expectedHoursPerOperator);
   const labourCost = labour.effectiveHourlyCost;
   const platformRows = breakdown(teamPerformance, (row) => row.platform_display_name || row.platform || "Unknown platform");
   const vehicleRows = breakdown(teamPerformance, (row) => row.platform_vehicle_type || row.vehicle_type || operatorMeta(row.operator_id).vehicle_type || "Unknown vehicle");
@@ -975,7 +986,7 @@ function showAmoebaDetail(id) {
       <div class="card-kpis">
         <span><strong>${money(team.netEarnings)}</strong> Net Earnings</span>
         <span><strong>${money(team.efficiency)}/h</strong> HE${labourCost ? ` vs ${money(labourCost)}/h labour` : ""}</span>
-        <span><strong>${team.active}/${team.rows.length}</strong> Utilisation (${percent(utilisation)})</span>
+        <span><strong>${team.active}/${team.onPathCount}</strong> Utilisation (${percent(utilisation)})${team.pending ? ` · ${team.pending} pending mapping` : ""}</span>
         <span><strong>${team.alerts}</strong> Open alerts</span>
       </div>
       <div class="card-kpis">

@@ -185,7 +185,9 @@ export class OnboardingService {
     const byClass = new Map<string, any>();
     for (const p of profiles) if (!byClass.has(p.operator_class)) byClass.set(p.operator_class, p);
     const operators = await this.db.many<any>(
-      `SELECT o.operator_id, o.operator_class, o.activated_at::text AS activated_at, c.start_date::text AS cohort_start
+      `SELECT o.operator_id, o.operator_class,
+              COALESCE(o.ramp_anchor_date, o.activated_at)::text AS anchor_fallback,
+              c.start_date::text AS cohort_start
        FROM ops_operators o
        LEFT JOIN ops_onboarding_cohorts c ON c.cohort_id = o.onboarding_cohort_id
        WHERE o.operator_status = 'active'`
@@ -194,13 +196,62 @@ export class OnboardingService {
     for (const op of operators) {
       const profile = byClass.get(op.operator_class || "rider");
       if (!profile) continue;
-      const anchorRaw = op.cohort_start || op.activated_at;
+      // Immutable anchor: the cohort's official day-1, else the operator's first-ever
+      // activation (ramp_anchor_date). Never activated_at directly — it moves on
+      // reactivation and would restart a once-in-a-lifetime ramp.
+      const anchorRaw = op.cohort_start || op.anchor_fallback;
       if (!anchorRaw) continue;
       const anchor = String(anchorRaw).slice(0, 10);
       const info = this.rampInfo(profile, anchor, day);
       if (info) out.set(op.operator_id, { ...info, anchor });
     }
     return out;
+  }
+
+  // A reusable per-(operator, day) ramp resolver for the team board's per-day target
+  // grain. Preloads ramp profiles and every active operator's immutable anchor once,
+  // then answers multiplierFor(operator_id, date) cheaply inside a day loop:
+  //   started=false  → operator not yet live on that day (no target)
+  //   multiplier<1   → still ramping that day (fraction of steady-state)
+  //   multiplier=1   → graduated or no ramp profile → full steady-state
+  async rampResolver(): Promise<{ multiplierFor(operatorId: string, date: string): { started: boolean; multiplier: number; info: any | null } }> {
+    const profiles = await this.db.many<any>("SELECT * FROM ops_onboarding_ramp_profiles");
+    const byClass = new Map<string, any[]>();
+    for (const p of profiles) {
+      const list = byClass.get(p.operator_class) || [];
+      list.push(p);
+      byClass.set(p.operator_class, list);
+    }
+    const operators = await this.db.many<any>(
+      `SELECT o.operator_id, o.operator_class,
+              COALESCE(c.start_date::text, o.ramp_anchor_date::text, o.activated_at::text) AS anchor
+       FROM ops_operators o
+       LEFT JOIN ops_onboarding_cohorts c ON c.cohort_id = o.onboarding_cohort_id
+       WHERE o.operator_status = 'active'`
+    );
+    const meta = new Map<string, { cls: string; anchor: string | null }>();
+    for (const op of operators) {
+      meta.set(op.operator_id, { cls: op.operator_class || "rider", anchor: op.anchor ? String(op.anchor).slice(0, 10) : null });
+    }
+    const profileFor = (cls: string, date: string) =>
+      (byClass.get(cls) || []).find((p) =>
+        String(p.effective_from).slice(0, 10) <= date
+        && (!p.effective_to || String(p.effective_to).slice(0, 10) >= date)) || null;
+    return {
+      multiplierFor: (operatorId: string, date: string) => {
+        const m = meta.get(operatorId);
+        if (!m || !m.anchor) return { started: true, multiplier: 1, info: null }; // no anchor → treat as steady
+        if (date < m.anchor) return { started: false, multiplier: 0, info: null }; // not live yet
+        const profile = profileFor(m.cls, date);
+        if (!profile) return { started: true, multiplier: 1, info: null }; // no ramp for this class → steady
+        const info = this.rampInfo(profile, m.anchor, date);
+        if (info) return { started: true, multiplier: info.target_multiplier, info };
+        // rampInfo null = not started (n<1) or graduated (n>len); disambiguate.
+        const n = this.workingDayN(m.anchor, date, Number(profile.rest_day_of_week || 0));
+        if (n < 1) return { started: false, multiplier: 0, info: null };
+        return { started: true, multiplier: 1, info: null }; // graduated → steady
+      }
+    };
   }
 
   /* ---------------- cohorts ---------------- */

@@ -54,6 +54,17 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ALTER TABLE ops_operators
         ADD COLUMN IF NOT EXISTS last_amoeba_id TEXT;
 
+      -- Immutable onboarding-ramp anchor = the operator's FIRST-EVER activation.
+      -- activated_at is rewritten on every re-activation, so it cannot anchor a ramp
+      -- that must be once-in-a-lifetime (no re-ramping on reactivation or transfer).
+      -- Set once on first activation, never overwritten; backfilled to the current
+      -- activated_at for existing rows (best available for pre-existing operators).
+      ALTER TABLE ops_operators
+        ADD COLUMN IF NOT EXISTS ramp_anchor_date TIMESTAMPTZ;
+      UPDATE ops_operators
+        SET ramp_anchor_date = activated_at
+        WHERE ramp_anchor_date IS NULL AND activated_at IS NOT NULL;
+
       CREATE UNIQUE INDEX IF NOT EXISTS idx_ops_operator_monnify_account
         ON ops_operators(monnify_reserved_account)
         WHERE monnify_reserved_account IS NOT NULL;

@@ -262,6 +262,36 @@ export class OpsService {
     return 100;
   }
 
+  // Sum per-day targets across a date range. Each day carries its own ramp step and
+  // its own intraday share; days before the operator went live (started=false)
+  // contribute nothing, and an off-path (unmapped) operator sums to zero. Pure except
+  // for expectedPct, which keys off "today" — every past day is a full 100%.
+  operatorRangeTarget(
+    baseTarget: number,
+    dates: string[],
+    rampFor: (date: string) => { started: boolean; multiplier: number; info: any | null },
+    checkpoints: any[] | null,
+    onPath = true
+  ): { fullTarget: number; expected: number; expectedPct: number; lastDaily: number; lastRampInfo: any | null; activeDays: number } {
+    let fullTarget = 0, expected = 0, lastDaily = 0, activeDays = 0;
+    let lastRampInfo: any | null = null;
+    if (onPath && baseTarget > 0) {
+      for (const d of dates) {
+        const ramp = rampFor(d);
+        if (!ramp.started) continue; // not live yet on this day
+        const dailyTarget = Math.round(ramp.multiplier * baseTarget);
+        const pct = checkpoints ? this.expectedPct(checkpoints, d) : 100;
+        fullTarget += dailyTarget;
+        expected += dailyTarget * pct / 100;
+        lastDaily = dailyTarget;
+        lastRampInfo = ramp.info;
+        activeDays += 1;
+      }
+    }
+    const expectedPct = fullTarget > 0 ? (expected / fullTarget) * 100 : 100;
+    return { fullTarget, expected, expectedPct, lastDaily, lastRampInfo, activeDays };
+  }
+
   paceStatus(actual: number, expected: number, target: number, warning: number, critical: number) {
     if (!target || expected <= 0) return { pace_status: "not_available", pace_variance_pct: null };
     const variance = ((actual - expected) / expected) * 100;
@@ -551,6 +581,10 @@ export class OpsService {
       vehicle_id: body.vehicle_id || null,
       daily_revenue_target_ngn: body.daily_revenue_target_ngn ?? null,
       activated_at: body.operator_status === "active" ? timestamp : null,
+      // Immutable first-activation anchor for the once-in-a-lifetime ramp (see
+      // ramp_anchor_date in database.service). Set the same as activated_at here;
+      // updateOperator sets it on first activation and never overwrites it after.
+      ramp_anchor_date: body.operator_status === "active" ? timestamp : null,
       deactivated_at: null,
       created_at: timestamp,
       updated_at: timestamp
@@ -560,8 +594,8 @@ export class OpsService {
       `INSERT INTO ops_operators
         (operator_id, person_id, operator_type, operator_class, operator_status, amoeba_id, site_id,
          supervisor_person_id, vehicle_id, daily_revenue_target_ngn, activated_at,
-         deactivated_at, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+         ramp_anchor_date, deactivated_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       Object.values(operator)
     );
     await this.audit("operator.created", "operator", operator.operator_id, null, operator);
@@ -615,6 +649,9 @@ export class OpsService {
         throw new ConflictException("This operator's contract isn't approved yet — they go live when a manager approves them in the approvals queue, not from the roster.");
       }
       updated.activated_at = updated.updated_at;
+      // The ramp anchor is set ONCE, on first activation, and never moved again —
+      // reactivation must not restart a once-in-a-lifetime ramp.
+      if (!updated.ramp_anchor_date) updated.ramp_anchor_date = updated.updated_at;
     }
     if (["inactive", "suspended"].includes(updated.operator_status) && !["inactive", "suspended"].includes(current.operator_status)) {
       updated.deactivated_at = updated.updated_at;
@@ -649,6 +686,7 @@ export class OpsService {
         supervisor_person_id = $6, vehicle_id = $7, daily_revenue_target_ngn = $8,
         activated_at = $9, deactivated_at = $10, operator_class = $12,
         accommodation_unit_id = $13, accommodated = $14, last_amoeba_id = $15,
+        ramp_anchor_date = $16,
         updated_at = $11
        WHERE operator_id = $1`,
       [
@@ -666,7 +704,8 @@ export class OpsService {
         updated.operator_class || "rider",
         updated.accommodation_unit_id ?? null,
         !!updated.accommodated,
-        updated.last_amoeba_id ?? null
+        updated.last_amoeba_id ?? null,
+        updated.ramp_anchor_date ?? null
       ]
     );
     await this.audit("operator.updated", "operator", operatorId, current, body);
@@ -3048,8 +3087,9 @@ export class OpsService {
     this.addScope(clauses, params, scope);
     const rows = await this.db.many<any>(
       `SELECT o.operator_id, o.person_id, o.amoeba_id, o.site_id, o.operator_status,
-        o.daily_revenue_target_ngn, o.accommodated,
+        o.daily_revenue_target_ngn, o.accommodated, o.operator_class,
         v.plate AS vehicle_plate, v.vehicle_type,
+        EXISTS (SELECT 1 FROM ops_operator_platform_accounts m WHERE m.operator_id = o.operator_id) AS mapped,
         COALESCE(d.trips_total, 0) AS trips_total,
         COALESCE(d.trips_completed, 0) AS trips_completed,
         COALESCE(d.ride_revenue_ngn, 0) AS ride_revenue_ngn,
@@ -3094,57 +3134,60 @@ export class OpsService {
       params
     );
     const profiles = await this.listRevenuePaceProfiles();
-    // Onboarding ramp overrides the daily target for operators still in their
-    // ramp window, so the whole pace/alert stack judges new hires fairly.
-    const ramp = await this.onboarding.rampTargetsForDate(to);
+    // Per-(operator, day) ramp resolver — the target is summed day by day so each day
+    // carries its own ramp step (no end-of-range approximation) and days before the
+    // operator went live contribute nothing.
+    const rampFn = await this.onboarding.rampResolver();
+    const dates = this.rangeDays(from, days);
     return rows.map((row) => {
-      const platformVehicleType = row.platforms.find((item: any) => item.vehicle_type)?.vehicle_type;
-      const vehicleType = platformVehicleType || row.vehicle_type;
+      // Rate is ALWAYS resolvable: a registered vehicle's type, else the operator's
+      // class (rider ⇒ bike, driver ⇒ car). HR does not assign an operator without a
+      // vehicle, so a missing registration never collapses the target to ₦0 any more.
+      const classType = row.operator_class === "driver" ? "car" : "motorbike";
+      const vehicleType = row.vehicle_type || classType;
+      const rateBasis = row.vehicle_type ? "vehicle" : "class";
       const profile: any = profiles.find((item: any) =>
         item.vehicle_type === vehicleType
         && (this.dateOnly(item.effective_from) ?? "0000-00-00") <= to
         && (!item.effective_to || (this.dateOnly(item.effective_to) ?? "9999-99-99") >= to)
       );
-      const onboarding = ramp.get(row.operator_id) || null;
-      // Steady-state target = a per-operator override if set, else the amoeba's
-      // pace profile default for the rider's housing status (accommodated riders
-      // carry a higher target). The onboarding ramp scales that steady state.
+      // Steady-state target = a per-operator override if set, else the pace profile
+      // default for the vehicle type and housing status.
       const override = Number(row.daily_revenue_target_ngn || 0);
       const accommodatedDefault = profile?.daily_target_accommodated_ngn;
       const defaultTarget = (row.accommodated && accommodatedDefault != null)
         ? Number(accommodatedDefault)
         : Number(profile?.daily_target_ngn || 0);
       const baseTarget = override > 0 ? override : defaultTarget;
-      // During the ramp, scale the steady state by the curve's exact fraction
-      // (ramp-day target ÷ graduation target) so it fits any steady state without
-      // rounding drift — and equals the curve value when they already match.
-      const rampGraduation = Number(onboarding?.graduation_target_ngn || 0);
-      const dailyTarget = onboarding && rampGraduation > 0
-        ? Math.round((Number(onboarding.daily_target_ngn) / rampGraduation) * baseTarget)
-        : baseTarget;
-      // Over a range, the target scales by whole days; the final day only
-      // counts its intraday checkpoint share when the range ends today.
-      const finalDayPct = profile ? this.expectedPct(profile.checkpoints, to) : 100;
-      const target = dailyTarget * days;
-      const expectedRevenue = dailyTarget * (days - 1) + (dailyTarget * finalDayPct / 100);
-      const expectedPct = target > 0 ? (expectedRevenue / target) * 100 : 100;
+      // Mapping is the ONLY gate. An unmapped operator is held off the revenue path
+      // (no target, so no false shortfall) and flagged. Mapping is evaluated as of
+      // now, so completing a mapping retrospectively restores the target for the past
+      // days the operator was live — in lockstep with the backfilled revenue.
+      const onPath = !!row.mapped;
+      const span = this.operatorRangeTarget(
+        baseTarget, dates, (d) => rampFn.multiplierFor(row.operator_id, d), profile?.checkpoints ?? null, onPath);
       return {
         ...row,
+        mapped: onPath,
+        on_revenue_path: onPath,
+        pending_mapping: !onPath,
+        rate_basis: rateBasis,
         accommodated: !!row.accommodated,
         accommodation_name: row.accommodated ? "Company housing" : null,
         vehicle_type: vehicleType,
         date_from: from,
         date_to: to,
         day_count: days,
-        daily_revenue_target_ngn: dailyTarget,
+        active_target_days: span.activeDays,
+        daily_revenue_target_ngn: span.lastDaily,
         steady_state_target_ngn: baseTarget,
-        onboarding_ramp: onboarding,
-        range_revenue_target_ngn: Math.round(target * 100) / 100,
-        expected_revenue_pct: Math.round(expectedPct * 10) / 10,
-        expected_revenue_ngn: Math.round(expectedRevenue * 100) / 100,
+        onboarding_ramp: span.lastRampInfo,
+        range_revenue_target_ngn: Math.round(span.fullTarget * 100) / 100,
+        expected_revenue_pct: Math.round(span.expectedPct * 10) / 10,
+        expected_revenue_ngn: Math.round(span.expected * 100) / 100,
         // The daily target (25k/28k etc.) is NET earnings, so pace judges net
         // earnings — not gross ride revenue — against it.
-        ...this.paceStatus(Number(row.net_earnings_ngn), expectedRevenue, target,
+        ...this.paceStatus(Number(row.net_earnings_ngn), span.expected, span.fullTarget,
           Number(profile?.warning_tolerance_pct || 10), Number(profile?.critical_tolerance_pct || 20))
       };
     });
