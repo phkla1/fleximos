@@ -71,6 +71,8 @@
           <a href="#alerts" data-jump="alerts" title="Open the alert inbox"><span>Open alerts</span><strong id="openAlertCount">0</strong></a>
           <a href="#vehicles" data-jump="vehicles" title="Open the fleet list"><span>Vehicles ready</span><strong id="activeVehicleCount">0</strong></a>
           <a href="#data-health" data-jump="data-health" title="Open feed and job health"><span>Platform feeds</span><strong id="activePlatformCount">0</strong></a>
+          <a href="#mapping" data-jump="mapping" title="Active operators on no platform — can't be found, so can't earn or carry a target"><span>No platform mapping</span><strong id="noMappingCount">0</strong></a>
+          <a href="#mapping" data-jump="mapping" title="Active operators with no vehicle registered in FlexiMOS — a registration backlog, not a revenue gate"><span>No vehicle registered</span><strong id="noVehicleCount">0</strong></a>
         </section>
         <p class="section-intro">Pick a section from the left. The date range above scopes every view; Refresh reloads all data for that window.</p>
       </section>
@@ -265,6 +267,11 @@
           <p class="panel-intro">Every operator↔platform link, with the last day we saw activity. Use it to spot operators registered on the <strong>wrong platform</strong> (earning somewhere they aren't linked) or active operators with <strong>no mapping at all</strong>.</p>
           <input type="search" id="mappingRegistrySearch" class="map-search" placeholder="Filter by operator, amoeba, platform or id…" />
           <div id="mappingRegistry" class="data-list compact-list"></div>
+        </details>
+        <details class="management-panel" id="vehicleMismatchPanel">
+          <summary>Vehicle-registration mismatch <span id="vehicleMismatchCount" class="subtle"></span></summary>
+          <p class="panel-intro">Per amoeba, the gap between active operators and vehicles registered in FlexiMOS. HR assigns an operator only once a vehicle exists for them, so operators without a registered vehicle are a <strong>paperwork backlog</strong>, not a revenue gate — the target assumes a bike (rider) or car (driver) from <code>operator_class</code> and still counts them. Catch the registrations up here; nothing on this panel changes a target.</p>
+          <div id="vehicleMismatchList" class="data-list compact-list"></div>
         </details>
         <details class="management-panel" id="platformMapPanel">
           <summary>Bulk map from a platform report</summary>

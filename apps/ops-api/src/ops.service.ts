@@ -3089,7 +3089,8 @@ export class OpsService {
       `SELECT o.operator_id, o.person_id, o.amoeba_id, o.site_id, o.operator_status,
         o.daily_revenue_target_ngn, o.accommodated, o.operator_class,
         v.plate AS vehicle_plate, v.vehicle_type,
-        EXISTS (SELECT 1 FROM ops_operator_platform_accounts m WHERE m.operator_id = o.operator_id) AS mapped,
+        (EXISTS (SELECT 1 FROM ops_operator_platform_accounts m WHERE m.operator_id = o.operator_id)
+         OR EXISTS (SELECT 1 FROM ops_delivery_courier_aliases c WHERE c.operator_id = o.operator_id)) AS mapped,
         COALESCE(d.trips_total, 0) AS trips_total,
         COALESCE(d.trips_completed, 0) AS trips_completed,
         COALESCE(d.ride_revenue_ngn, 0) AS ride_revenue_ngn,

@@ -78,6 +78,7 @@ const el = Object.fromEntries(
     "cohortMemberForm", "supervisorOnboardingList", "supervisorOnboardingForm",
     "topPerformerSettingsForm", "topPerformerSettingsSummary",
     "unmatchedDriverList", "unmatchedCount",
+    "noMappingCount", "noVehicleCount", "vehicleMismatchCount", "vehicleMismatchList",
     "mappingCoverage", "mappingCoverageSummary", "mappingQueueCount",
     "mappingCourierList", "mappingCourierCount",
     "mappingRegistry", "mappingRegistrySearch", "mappingRegistryCount",
@@ -721,6 +722,42 @@ function renderMapping() {
     <button type="button" class="${unmappedActive.length ? "attention" : ""}" data-map-jump="mappingRegistryPanel"><span>No mapping at all</span><strong>${unmappedActive.length}</strong><small>active, can't earn</small></button>
     <button type="button" class="${unmatched.length ? "attention" : ""}" data-map-jump="mappingQueuePanel"><span>In the queue</span><strong>${unmatched.length}</strong><small>₦${Math.round(queueNet).toLocaleString()} retained</small></button>
     <button type="button" class="${wrongPlatformByOp.size ? "attention" : ""}" data-map-jump="mappingRegistryPanel"><span>Wrong platform</span><strong>${wrongPlatformByOp.size}</strong><small>earning off-registration</small></button>`;
+
+  // ---- Two standing indicators (constantly visible to ops-admin) -----------
+  // #2 Mapping backlog — assigned operators on no platform. GATES the target
+  // (an operator we can't find earns nothing and carries no target). Mirrored to
+  // the Overview tile so it's visible without opening this surface.
+  if (el.noMappingCount) {
+    el.noMappingCount.textContent = String(unmappedActive.length);
+    const tile = el.noMappingCount.closest("a"); if (tile) tile.classList.toggle("attention", unmappedActive.length > 0);
+  }
+  // #1 Vehicle-registration mismatch — per amoeba, active operators with no
+  // vehicle registered in FlexiMOS, and (the other direction) registered
+  // vehicles with no active operator. Does NOT gate the target: the rate falls
+  // back to operator_class, so these still count. A persistent paperwork nag.
+  const activeVehicles = (state.vehicles || []).filter((v) => v.status === "active");
+  const assignedVehicleIds = new Set(activeOps.filter((o) => o.vehicle_id).map((o) => o.vehicle_id));
+  const noVehicleOps = activeOps.filter((o) => !o.vehicle_id);
+  if (el.noVehicleCount) {
+    el.noVehicleCount.textContent = String(noVehicleOps.length);
+    const tile = el.noVehicleCount.closest("a"); if (tile) tile.classList.toggle("attention", noVehicleOps.length > 0);
+  }
+  const mismatch = new Map(); // amoeba_id -> { ops, noVeh, veh, idleVeh }
+  const bucket = (aid) => { if (!mismatch.has(aid)) mismatch.set(aid, { ops: 0, noVeh: 0, veh: 0, idleVeh: 0 }); return mismatch.get(aid); };
+  for (const o of activeOps) { const m = bucket(o.amoeba_id || "unassigned"); m.ops += 1; if (!o.vehicle_id) m.noVeh += 1; }
+  for (const v of activeVehicles) { const m = bucket(v.amoeba_id || "unassigned"); m.veh += 1; if (!assignedVehicleIds.has(v.vehicle_id)) m.idleVeh += 1; }
+  const mismatchRows = [...mismatch.entries()]
+    .map(([aid, m]) => ({ aid, ...m }))
+    .filter((r) => r.noVeh > 0 || r.idleVeh > 0)
+    .sort((a, b) => (b.noVeh + b.idleVeh) - (a.noVeh + a.idleVeh));
+  if (el.vehicleMismatchCount) el.vehicleMismatchCount.textContent =
+    noVehicleOps.length ? `· ${noVehicleOps.length} operator${noVehicleOps.length === 1 ? "" : "s"} without a registered vehicle` : "· clear";
+  if (el.vehicleMismatchList) el.vehicleMismatchList.innerHTML = mismatchRows.length ? mismatchRows.map((r) => `
+    <article class="data-row run-row">
+      <div><strong>${escapeHtml(nameForAmoeba(r.aid))}</strong><small>${r.ops} active operator${r.ops === 1 ? "" : "s"} · ${r.veh} vehicle${r.veh === 1 ? "" : "s"} registered</small></div>
+      <div><span class="row-label">No registered vehicle</span><strong class="${r.noVeh ? "attention" : ""}">${r.noVeh}</strong><small>rate falls back to class — still counted</small></div>
+      <div><span class="row-label">Idle vehicles</span><strong>${r.idleVeh}</strong><small>registered, no active operator</small></div>
+    </article>`).join("") : `<div class="empty">Every active operator has a registered vehicle, and no registered vehicle is idle.</div>`;
 
   // Pending queue — ride drivers earning with no link, newest first.
   if (el.mappingQueueCount) el.mappingQueueCount.textContent = unmatched.length ? `· ${unmatched.length} pending` : "";
