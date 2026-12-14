@@ -76,7 +76,7 @@ export type JumiaDay = {
   drivers: JumiaDriverRow[];
 };
 
-export type JumiaHealth = { status: "ok" | "degraded" | "down" | "not_configured"; detail: string; latency_ms?: number };
+export type JumiaHealth = { status: "ok" | "degraded" | "down" | "not_configured"; detail: string; latency_ms?: number; alert?: boolean };
 
 // The transaction types that are rider EARNINGS (owner-confirmed 11 Dec 2026).
 // Compared normalised (lowercased, collapsed whitespace). Override via env if Jumia
@@ -324,10 +324,10 @@ export class JumiaConnector {
       if (!res.ok) return { status: "degraded", detail: `Portal returned HTTP ${res.status}.`, latency_ms: latency };
       if (!this.config.sessionFile) return { status: "degraded", detail: "Portal reachable but no login session configured.", latency_ms: latency };
       const s = sessionStatusFromFile(this.config.sessionFile);
-      if (!s.present) return { status: "degraded", detail: "Session file missing — capture a login to resume.", latency_ms: latency };
-      if (!s.jwt_present) return { status: "degraded", detail: "Session file has no token — re-capture a login.", latency_ms: latency };
+      if (!s.present) return { status: "degraded", detail: "Session file missing — capture a login to resume.", latency_ms: latency, alert: true };
+      if (!s.jwt_present) return { status: "degraded", detail: "Session file has no token — re-capture a login.", latency_ms: latency, alert: true };
       if (s.expired) return { status: "down", detail: "Login session EXPIRED — re-capture to resume Jumia revenue.", latency_ms: latency };
-      if (s.minutes_left != null && s.minutes_left < 90) return { status: "degraded", detail: `Login session expires in ${s.minutes_left} min — re-capture soon.`, latency_ms: latency };
+      if (s.minutes_left != null && s.minutes_left < 90) return { status: "degraded", detail: `Login session expires in ${s.minutes_left} min — re-capture soon.`, latency_ms: latency, alert: true };
       const until = s.valid_until ? ` (valid until ${s.valid_until.slice(11, 16)} UTC ${s.valid_until.slice(0, 10)})` : "";
       return { status: "ok", detail: `Portal reachable; session valid${until}.`, latency_ms: latency };
     } catch (error: any) {

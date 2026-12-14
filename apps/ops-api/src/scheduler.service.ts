@@ -78,6 +78,10 @@ export class SchedulerService {
     // server never queues a failing run.
     if (jumiaConfigFromEnv() && minute === 0) add("jumia-operational-ingest");
     if (minute % 15 === 0 && hour >= 7 && hour <= 22) add("alert-watchdog");
+    // General integration-health alerting: page admins when any integration goes
+    // alert-worthy (down, or a degraded state a connector opted in, e.g. Jumia
+    // session expiring). Deduped per episode, so a half-hourly sweep is cheap.
+    if (minute % 30 === 0 && hour >= 7 && hour <= 22) add("integration-health-alert");
     if (minute % 5 === 0) add("notification-dispatch");
     if (hour === 19 && minute === 15) add("daily-report-generate");
     if (hour === 4 && minute === 0) add("uber-token-refresh");

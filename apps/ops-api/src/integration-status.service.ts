@@ -13,7 +13,12 @@ import { jumiaConfigFromEnv, JumiaConnector } from "./connectors/jumia.connector
 // whole aggregate is cached; status transitions are persisted so the UI
 // can say "down for 3 days", not just "down now".
 
-type Probe = { status: "ok" | "degraded" | "down"; detail: string; latency_ms: number | null };
+// `alert` lets a connector declare whether a given probe state is worth paging
+// an admin about. Default (connector sets nothing): only "down" alerts, so a
+// steady-state "degraded" (inDrive lagging until GMV, Speedaf on a Sunday,
+// built-but-unconfigured) stays quiet; a connector opts a specific degraded
+// state IN (e.g. Jumia "session expiring soon") by setting alert:true.
+type Probe = { status: "ok" | "degraded" | "down"; detail: string; latency_ms: number | null; alert?: boolean };
 
 type IntegrationRow = {
   key: string;
@@ -26,6 +31,7 @@ type IntegrationRow = {
   last_ok_at: string | null;
   status_since: string | null;
   last_checked_at: string;
+  alert: boolean;
 };
 
 @Injectable()
@@ -95,7 +101,8 @@ export class IntegrationStatusService {
       rows.push({
         key, label, category, configured: true,
         status: probe.status, detail: probe.detail, latency_ms: probe.latency_ms,
-        last_ok_at, status_since, last_checked_at: new Date().toISOString()
+        last_ok_at, status_since, last_checked_at: new Date().toISOString(),
+        alert: probe.alert ?? (probe.status === "down")
       });
     };
 
@@ -115,7 +122,7 @@ export class IntegrationStatusService {
         rows.push({
           key: `tracker:${key}`, label, category: "tracker", configured: false,
           status: "not_configured", detail: "Connector built; credentials not configured yet.",
-          latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString()
+          latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString(), alert: false
         });
       }
     }
@@ -140,7 +147,7 @@ export class IntegrationStatusService {
       rows.push({
         key: "speedaf", label: "Speedaf portal", category: "platform", configured: false,
         status: "not_configured", detail: "Manual import available; set SPEEDAF_ACCOUNT/PASSWORD to arm the scheduled pull.",
-        latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString()
+        latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString(), alert: false
       });
     }
 
@@ -153,7 +160,7 @@ export class IntegrationStatusService {
       rows.push({
         key: "jumia", label: "Jumia Logistics Partners portal", category: "platform", configured: false,
         status: "not_configured", detail: "Manual entry available; set JUMIA_SESSION_FILE and capture a login to arm the scrape.",
-        latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString()
+        latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString(), alert: false
       });
     }
 

@@ -9,6 +9,7 @@ import { DeliveriesImportService } from "./deliveries-import.service.js";
 import { IndriveIngestService } from "./indrive-ingest.service.js";
 import { JumiaIngestService } from "./jumia-ingest.service.js";
 import { TopPerformerService } from "./top-performer.service.js";
+import { IntegrationStatusService } from "./integration-status.service.js";
 
 type JobRun = {
   scheduled_job_run_id: string;
@@ -30,7 +31,8 @@ export class JobRunnerService {
     @Inject(IndriveIngestService) private readonly indriveIngest: IndriveIngestService,
     @Inject(JumiaIngestService) private readonly jumiaIngest: JumiaIngestService,
     @Inject(PacingService) private readonly pacing: PacingService,
-    @Inject(TopPerformerService) private readonly topPerformer: TopPerformerService
+    @Inject(TopPerformerService) private readonly topPerformer: TopPerformerService,
+    @Inject(IntegrationStatusService) private readonly integrationStatus: IntegrationStatusService
   ) {}
 
   private recordDate(run: JobRun) {
@@ -91,6 +93,7 @@ export class JobRunnerService {
       return { received: report.rows.length, upserted: 1, rejected: 0 };
     }
     if (run.job_name === "alert-watchdog") return this.evaluateAlerts(date);
+    if (run.job_name === "integration-health-alert") return this.alertIntegrationHealth();
     if (run.job_name === "cartracker-daily-ingest") return this.trackerIngest.ingestDaily(date);
     if (run.job_name === "speedaf-delivery-pull") {
       const result = await this.deliveryImports.pullSpeedaf("person_system", date);
@@ -190,6 +193,41 @@ export class JobRunnerService {
     }
     await this.alertUnmatchedDrivers();
     return { received, upserted, rejected };
+  }
+
+  // General integration-health alerting. Runs the same snapshot the monitor
+  // shows and pages admins for any integration whose probe is `alert`-worthy —
+  // by default only "down", but a connector can opt a specific "degraded" state
+  // in (e.g. Jumia "session expiring soon") or a "down" state out. Deduped per
+  // outage EPISODE via status_since: the key doesn't change while the state
+  // holds, so each distinct episode alerts exactly once and recovery→relapse
+  // alerts afresh. A steady-state degraded (inDrive lagging till GMV) never
+  // sets alert, so it stays silent. Channels: web-push + in-app (email later).
+  private async alertIntegrationHealth() {
+    const snap = await this.integrationStatus.snapshot(true);
+    const bad = snap.integrations.filter((row) => row.alert);
+    if (!bad.length) return { received: 0, upserted: 0, rejected: 0 };
+    const admins = await this.ops.adminRecipients();
+    let queued = 0;
+    for (const row of bad) {
+      const episode = row.status_since || row.last_checked_at;
+      const payload = {
+        type: "integration_health",
+        integration_key: row.key,
+        label: row.label,
+        status: row.status,
+        detail: row.detail,
+        status_since: row.status_since,
+        message: `Integration "${row.label}" is ${row.status.toUpperCase()}: ${row.detail}`
+      };
+      for (const person of admins) {
+        for (const channel of ["web_push", "in_app"]) {
+          await this.notifications.queue(person, channel, payload, `health:${row.key}:${episode}:${person}:${channel}`);
+          queued += 1;
+        }
+      }
+    }
+    return { received: bad.length, upserted: queued, rejected: 0 };
   }
 
   // Alert ops-admin/HR once per newly-seen unmapped platform driver (amoeba is

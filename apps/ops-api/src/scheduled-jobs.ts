@@ -50,6 +50,7 @@ export const scheduledJobs: ScheduledJobDefinition[] = [
   job("mileage-reconcile-provisional", "MileageModule", "event_trigger", "After distance or fuel update", "mileage-reconcile", 600, 3, 120, "job/date/operator", 120, ["distance-ingest"], ["admin"], "provisional"),
   job("mileage-reconcile-final", "MileageModule", "external_cron", "Daily 23:45 cars; Monday 04:00 Uber", "mileage-reconcile", 1800, 4, 600, "job/window/vehicle-class", 1440, ["distance-ingest"], ["admin"], "final"),
   job("alert-watchdog", "AlertsModule", "external_cron", "Every 15 min 07:00-22:00", "alerts", 300, 3, 60, "job/date/quarter-hour", 30, [], ["admin"], "final"),
+  job("integration-health-alert", "AlertsModule", "external_cron", "Every 30 min 07:00-22:00", "alerts", 300, 3, 60, "job/date/half-hour", 30, [], ["admin"], "final"),
   job("notification-dispatch", "NotificationsModule", "external_cron", "Every 5 minutes", "notifications", 300, 5, 60, "job/date/five-minute", 10, [], ["admin"], "final"),
   job("closeout-reminder", "CloseoutModule", "external_cron", "Daily 18:30", "notifications", 600, 3, 120, "job/date/supervisor", 30, [], ["supervisor"], "final"),
   job("closeout-escalation", "CloseoutModule", "external_cron", "Daily 19:05 and 20:05", "notifications", 600, 3, 120, "job/date/amoeba/tier", 30, ["closeout-reminder"], ["manager", "admin"], "final"),
