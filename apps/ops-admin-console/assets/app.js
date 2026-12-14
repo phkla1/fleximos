@@ -57,6 +57,7 @@ const el = Object.fromEntries(
     "leaderboardConfigForm", "leaderboardConfigSummary",
     "deliveryCustomerList", "allocatedPriceList", "allocatedPriceForm",
     "revenueSourceList", "revenueSourceForm", "revenueSummary", "revenueFormHint",
+    "jumiaSessionStatus", "jumiaSessionForm", "jumiaSessionMsg", "jumiaSnippetCopy", "jumiaSnippet",
     "fleetPolicyForm", "fleetPolicySummary",
     "inspectionComplianceSummary", "inspectionComplianceList",
     "jobHealthSummary", "jobHealthMetrics", "scheduledJobList", "scheduledJobRuns",
@@ -2139,6 +2140,7 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
   loadPerformancePanel().catch(showError);
   loadAttendance().catch(showError);
   loadInventory().catch(showError);
+  loadJumiaSession().catch(() => {});
   populatePlatformMapAccounts();
   setConnection("connected", "Live APIs connected");
   setNotice(rangeBanner ? describeRange() : message);
@@ -3598,6 +3600,68 @@ function downloadReportFile(report, format) {
   anchor.click();
   URL.revokeObjectURL(anchor.href);
 }
+
+// ---- Jumia portal session (refresh panel) ----------------------------------
+function jumiaWhen(iso) {
+  try { return new Date(iso).toLocaleString(); } catch { return iso; }
+}
+function jumiaDuration(mins) {
+  if (mins == null || mins < 0) return "0m";
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+function renderJumiaSession(s) {
+  const target = el.jumiaSessionStatus;
+  if (!target) return;
+  let level = "down", head, note;
+  if (!s || s.configured === false) {
+    level = "degraded"; head = "Not configured on this server";
+    note = "Set JUMIA_SESSION_FILE in the server environment to enable the Jumia revenue pull.";
+  } else if (!s.present || !s.jwt_present) {
+    level = "down"; head = "No login captured yet";
+    note = "Refresh below to start the Jumia revenue pull.";
+  } else if (s.expired) {
+    level = "down"; head = "Login session expired";
+    note = `Expired ${s.valid_until ? jumiaWhen(s.valid_until) : ""} — the hourly pull is stopped until you refresh.`;
+  } else {
+    const soon = s.minutes_left != null && s.minutes_left < 90;
+    level = soon ? "degraded" : "ok";
+    head = soon ? "Login session expiring soon" : "Login session active";
+    note = `Valid until ${s.valid_until ? jumiaWhen(s.valid_until) : "?"}${s.minutes_left != null ? ` · ${jumiaDuration(s.minutes_left)} left` : ""}.`;
+  }
+  target.innerHTML = `<article class="data-row"><span class="status-dot status-${level}"></span><div><strong>${escapeHtml(head)}</strong><small>${escapeHtml(note)}</small></div></article>`;
+}
+async function loadJumiaSession() {
+  if (!el.jumiaSessionStatus) return;
+  try {
+    renderJumiaSession(await ops("/ops/v1/integrations/jumia/session"));
+  } catch (error) {
+    el.jumiaSessionStatus.innerHTML = `<div class="empty">Session status unavailable (${escapeHtml(error.message || "error")}).</div>`;
+  }
+}
+function setJumiaMsg(text) {
+  if (el.jumiaSessionMsg) el.jumiaSessionMsg.textContent = text;
+}
+el.jumiaSnippetCopy?.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(el.jumiaSnippet?.textContent || ""); setJumiaMsg("Snippet copied — paste it into the Jumia portal console."); }
+  catch { setJumiaMsg("Could not copy automatically — select the snippet text above and copy it manually."); }
+});
+el.jumiaSessionForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  let capture;
+  try { capture = JSON.parse(String(new FormData(event.target).get("capture"))); }
+  catch { setJumiaMsg("That doesn't look like the copied session JSON — re-run the console snippet and paste the whole result."); return; }
+  setJumiaMsg("Saving…");
+  try {
+    const res = await ops("/ops/v1/integrations/jumia/session", { method: "POST", body: JSON.stringify({ capture }) });
+    if (res.ok === false) { setJumiaMsg(res.error || "Could not save the session."); return; }
+    event.target.reset();
+    setJumiaMsg(`Saved. Session valid until ${res.valid_until ? jumiaWhen(res.valid_until) : "?"}.`);
+    renderJumiaSession(res);
+  } catch (error) {
+    setJumiaMsg(error.message || "Could not save the session.");
+  }
+});
 
 if (window.AdminKit) {
   AdminKit.mountViews({ defaultView: "overview" });

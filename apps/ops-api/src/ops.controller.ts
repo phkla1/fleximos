@@ -26,6 +26,7 @@ import { BackfillService } from "./backfill.service.js";
 import { PacingService } from "./pacing.service.js";
 import { TrackerIngestService } from "./tracker-ingest.service.js";
 import { IntegrationStatusService } from "./integration-status.service.js";
+import { resolveJumiaSessionPath, sessionStatusFromFile, writeJumiaSession } from "./jumia-session.js";
 import { AttendanceService } from "./attendance.service.js";
 import { TopPerformerService } from "./top-performer.service.js";
 
@@ -583,6 +584,31 @@ export class OpsController {
     const actor = await this.auth(req);
     this.identity.requireSupervisor(actor);
     return this.integrationStatus.snapshot(refresh === "true");
+  }
+
+  @ApiTags("Status")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Jumia portal login-session status (presence + JWT expiry)" })
+  @Get("ops/v1/integrations/jumia/session")
+  async jumiaSessionStatus(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    const path = resolveJumiaSessionPath();
+    return { configured: !!path, ...sessionStatusFromFile(path) };
+  }
+
+  @ApiTags("Status")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Refresh the Jumia portal login session from a pasted capture blob" })
+  @Post("ops/v1/integrations/jumia/session")
+  async jumiaSessionRefresh(@Req() req: Request, @Body() body: any) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    const path = resolveJumiaSessionPath();
+    const capture = body?.capture ?? body; // accept { capture: <blob> } or the blob itself
+    const result = writeJumiaSession(path, capture);
+    if (!result.ok) return { ok: false, configured: !!path, error: result.error };
+    return { ok: true, configured: true, ...result.status };
   }
 
   @ApiTags("Mileage")

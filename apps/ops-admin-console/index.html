@@ -676,6 +676,30 @@
             </form>
           </details>
         </div>
+
+        <div class="control-panel" id="jumiaSessionPanel">
+          <h3>Jumia portal session</h3>
+          <p class="form-hint">Jumia has no API, so we read their partner portal with a saved login. That login is a Google sign-in <strong>only a person can do</strong>, and it <strong>expires about every 10 hours</strong> — when it lapses the hourly revenue pull stops until someone re-captures it here. <strong>Anyone with the Jumia portal login and admin access can refresh it</strong> — no server access needed.</p>
+          <div id="jumiaSessionStatus" class="data-list compact-list"><div class="empty">Checking session…</div></div>
+          <details class="management-panel">
+            <summary>Refresh the Jumia session</summary>
+            <ol class="form-hint" style="padding-left:1.1rem;line-height:1.6">
+              <li>Open <a href="https://partners.jumia.com" target="_blank" rel="noopener">partners.jumia.com</a> and sign in with the Jumia Google account.</li>
+              <li>Press <strong>F12</strong>, then open the <strong>Console</strong> tab.</li>
+              <li>Paste this line and press Enter — it copies the session to your clipboard (nothing is shown):
+                <pre id="jumiaSnippet" style="white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,0.25);padding:.5rem;border-radius:6px;margin:.4rem 0">copy(JSON.stringify({cookies:document.cookie,localStorage:Object.fromEntries(Object.entries(localStorage))}))</pre>
+                <button type="button" id="jumiaSnippetCopy" class="ghost-button">Copy the snippet</button>
+              </li>
+              <li>Paste the clipboard into the box below and Save. If the browser blocks <code>copy()</code>, the console prints the text instead — copy that.</li>
+            </ol>
+            <form id="jumiaSessionForm" class="entry-form compact-form">
+              <label>Pasted session<textarea name="capture" rows="4" required placeholder='{"cookies":"…","localStorage":{"jwtToken":"…"}}'></textarea>
+                <small class="form-hint">The token value is written to the server and never shown back. Paste only a session you captured yourself.</small></label>
+              <button type="submit">Save session</button>
+            </form>
+            <p id="jumiaSessionMsg" class="form-mode"></p>
+          </details>
+        </div>
       </section>
 
       <section id="onboarding" class="workspace-section view">

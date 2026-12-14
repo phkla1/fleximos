@@ -1,4 +1,5 @@
 import { integrationVar } from "../integration-env.js";
+import { sessionStatusFromFile } from "../jumia-session.js";
 
 // Jumia Logistics Partners has no usable API (the portal's Export is broken), so
 // the connector drives their portal headlessly: it reuses a PERSISTED login
@@ -322,7 +323,13 @@ export class JumiaConnector {
       const latency = Date.now() - started;
       if (!res.ok) return { status: "degraded", detail: `Portal returned HTTP ${res.status}.`, latency_ms: latency };
       if (!this.config.sessionFile) return { status: "degraded", detail: "Portal reachable but no login session configured.", latency_ms: latency };
-      return { status: "ok", detail: "Portal reachable; session configured.", latency_ms: latency };
+      const s = sessionStatusFromFile(this.config.sessionFile);
+      if (!s.present) return { status: "degraded", detail: "Session file missing — capture a login to resume.", latency_ms: latency };
+      if (!s.jwt_present) return { status: "degraded", detail: "Session file has no token — re-capture a login.", latency_ms: latency };
+      if (s.expired) return { status: "down", detail: "Login session EXPIRED — re-capture to resume Jumia revenue.", latency_ms: latency };
+      if (s.minutes_left != null && s.minutes_left < 90) return { status: "degraded", detail: `Login session expires in ${s.minutes_left} min — re-capture soon.`, latency_ms: latency };
+      const until = s.valid_until ? ` (valid until ${s.valid_until.slice(11, 16)} UTC ${s.valid_until.slice(0, 10)})` : "";
+      return { status: "ok", detail: `Portal reachable; session valid${until}.`, latency_ms: latency };
     } catch (error: any) {
       return { status: "down", detail: `Portal unreachable: ${String(error?.message).slice(0, 120)}`, latency_ms: Date.now() - started };
     }
@@ -360,6 +367,11 @@ export class JumiaConnector {
 
   private async scrapeDay(eventDate: string): Promise<JumiaDay> {
     if (!this.config.sessionFile) throw new Error("Jumia: no session file configured; capture a login session first.");
+    // Fail fast (and visibly, in the job run) rather than launch a browser just to
+    // scrape nothing when the login has lapsed — someone must refresh it first.
+    const session = sessionStatusFromFile(this.config.sessionFile);
+    if (!session.present || !session.jwt_present) throw new Error("Jumia: no valid login session on file; refresh it in Revenue sources.");
+    if (session.expired) throw new Error("Jumia: login session expired; refresh it in Revenue sources to resume the revenue pull.");
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({ headless: true });
     try {
