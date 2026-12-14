@@ -4,6 +4,7 @@ import { DatabaseService } from "./database.service.js";
 import { OpsService } from "./ops.service.js";
 import { PlatformConnectorsService } from "./platform-connectors.service.js";
 import { createTrackerConnectors } from "./connectors/tracker.factory.js";
+import { jumiaConfigFromEnv, JumiaConnector } from "./connectors/jumia.connector.js";
 
 // The integration status monitor. One place answers "which of our
 // external dependencies are up right now?" for every console — so a
@@ -139,6 +140,19 @@ export class IntegrationStatusService {
       rows.push({
         key: "speedaf", label: "Speedaf portal", category: "platform", configured: false,
         status: "not_configured", detail: "Manual import available; set SPEEDAF_ACCOUNT/PASSWORD to arm the scheduled pull.",
+        latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString()
+      });
+    }
+
+    // Jumia delivery-revenue scrape (headless portal, persisted login session).
+    const jumiaConfig = jumiaConfigFromEnv();
+    if (jumiaConfig) {
+      const probe = await new JumiaConnector(jumiaConfig).healthCheck();
+      await record("jumia", "Jumia Logistics Partners portal", "platform", probe as Probe);
+    } else {
+      rows.push({
+        key: "jumia", label: "Jumia Logistics Partners portal", category: "platform", configured: false,
+        status: "not_configured", detail: "Manual entry available; set JUMIA_SESSION_FILE and capture a login to arm the scrape.",
         latency_ms: null, last_ok_at: null, status_since: null, last_checked_at: new Date().toISOString()
       });
     }
