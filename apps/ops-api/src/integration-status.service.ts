@@ -132,6 +132,7 @@ export class IntegrationStatusService {
       const accounts = (await this.ops.listPlatformAccounts() as any[]).filter((account) => account.is_active);
       for (const account of accounts) {
         if (account.platform === "uber") continue; // Uber left the market
+        if (account.platform === "jumia") continue; // session-aware Jumia probe runs below, not the API-cred path
         const probe = await this.platforms.platformHealth(account);
         await record(`platform:${account.credentials_key}`, account.display_name || account.platform, "platform", probe);
       }

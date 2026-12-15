@@ -608,7 +608,21 @@ export class OpsController {
     const capture = body?.capture ?? body; // accept { capture: <blob> } or the blob itself
     const result = writeJumiaSession(path, capture);
     if (!result.ok) return { ok: false, configured: !!path, error: result.error };
-    return { ok: true, configured: true, ...result.status };
+    // A refresh means someone wants data now — kick an immediate pull instead of
+    // waiting for the next hourly :00. Guarded on a non-expired capture so a stale
+    // paste doesn't fire a doomed run. Non-fatal: the hourly job still backstops.
+    let ingest_triggered = false;
+    if (!result.status.expired) {
+      try {
+        await this.ops.enqueueScheduledJob(
+          "jumia-operational-ingest",
+          { scheduler_trigger_id: `session_refresh_${actor.person_id}_${Date.now()}` },
+          actor.person_id,
+        );
+        ingest_triggered = true;
+      } catch { /* leave ingest_triggered false; hourly schedule still pulls */ }
+    }
+    return { ok: true, configured: true, ingest_triggered, ...result.status };
   }
 
   @ApiTags("Mileage")

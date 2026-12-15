@@ -98,8 +98,8 @@ export class JumiaIngestService {
     `);
     await this.db.exec(
       `INSERT INTO ops_platform_accounts
-        (platform_account_id, platform, display_name, vehicle_type, account_subtype, is_active, created_at, updated_at)
-       VALUES ($1, 'jumia', 'Jumia Logistics (Lagos)', 'motorbike', 'delivery', TRUE, NOW(), NOW())
+        (platform_account_id, platform, display_name, vehicle_type, account_subtype, credentials_key, is_active, created_at, updated_at)
+       VALUES ($1, 'jumia', 'Jumia Logistics (Lagos)', 'motorbike', 'delivery', 'JUMIA_LAGOS', TRUE, NOW(), NOW())
        ON CONFLICT (platform_account_id) DO NOTHING`,
       [PLATFORM_ACCOUNT_ID]
     );

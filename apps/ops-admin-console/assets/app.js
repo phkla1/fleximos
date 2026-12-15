@@ -3656,7 +3656,10 @@ el.jumiaSessionForm?.addEventListener("submit", async (event) => {
     const res = await ops("/ops/v1/integrations/jumia/session", { method: "POST", body: JSON.stringify({ capture }) });
     if (res.ok === false) { setJumiaMsg(res.error || "Could not save the session."); return; }
     event.target.reset();
-    setJumiaMsg(`Saved. Session valid until ${res.valid_until ? jumiaWhen(res.valid_until) : "?"}.`);
+    const until = res.valid_until ? jumiaWhen(res.valid_until) : "?";
+    setJumiaMsg(res.ingest_triggered
+      ? `Saved — a revenue pull has started now. Session valid until ${until}.`
+      : `Saved. Session valid until ${until}.`);
     renderJumiaSession(res);
   } catch (error) {
     setJumiaMsg(error.message || "Could not save the session.");
