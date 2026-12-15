@@ -246,10 +246,21 @@ export class JumiaIngestService {
         [e.stop_id, PLATFORM_ACCOUNT_ID, eventDate, JSON.stringify(e.riders), e.gross_ngn, now]
       );
     }
-    await this.db.exec(
-      "UPDATE ops_jumia_entity_flags SET status='resolved', updated_at=$2 WHERE status='open' AND event_date=$3 AND NOT (stop_id = ANY($1))",
-      [agg.multiRiderEntities.map((e) => e.stop_id), now, eventDate]
-    );
+    // Resolve any flag for this date that is no longer multi-rider. The DB layer
+    // JSON-stringifies array params (so a raw JS array reaches PG as "[]" and blows
+    // up ANY($1)); pass a joined string and rebuild the array with string_to_array.
+    const flaggedStopIds = [...flaggedStops];
+    if (flaggedStopIds.length === 0) {
+      await this.db.exec(
+        "UPDATE ops_jumia_entity_flags SET status='resolved', updated_at=$1 WHERE status='open' AND event_date=$2",
+        [now, eventDate]
+      );
+    } else {
+      await this.db.exec(
+        "UPDATE ops_jumia_entity_flags SET status='resolved', updated_at=$1 WHERE status='open' AND event_date=$2 AND NOT (stop_id = ANY(string_to_array($3, ',')))",
+        [now, eventDate, flaggedStopIds.join(",")]
+      );
+    }
 
     // 4) Rollup: one record per rider/day keyed by the Jumia driver id, so
     //    ingestDailyRecords resolves the operator (or quarantines + alerts) exactly as
