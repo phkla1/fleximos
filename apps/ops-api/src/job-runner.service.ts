@@ -38,14 +38,20 @@ export class JobRunnerService {
   private recordDate(run: JobRun) {
     const requested = run.requested_window_start || run.requested_window_end;
     if (!requested) return this.ops.lagosDate();
-    const isoDate = String(requested).match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-    if (isoDate && !(requested instanceof Date)) return isoDate;
+    return this.isoOf(requested)!;
+  }
+
+  // A requested window bound -> a Lagos ISO date (or null if unset).
+  private isoOf(value?: string | Date | null): string | null {
+    if (!value) return null;
+    const isoDate = String(value).match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+    if (isoDate && !(value instanceof Date)) return isoDate;
     return new Intl.DateTimeFormat("en-CA", {
       timeZone: "Africa/Lagos",
       year: "numeric",
       month: "2-digit",
       day: "2-digit"
-    }).format(new Date(requested));
+    }).format(value instanceof Date ? value : new Date(String(value)));
   }
 
   async claimNext(): Promise<JobRun | null> {
@@ -106,7 +112,15 @@ export class JobRunnerService {
       return { received: Number(result.received || 0), upserted: Number(result.mapped || 0), rejected: Number(result.unmapped || 0) };
     }
     if (run.job_name === "jumia-operational-ingest") {
-      const result: any = await this.jumiaIngest.pull(date);
+      // A one-time go-live backfill enqueues with requested_window_start set well back
+      // and requested_window_end = the anchor day; the hourly run leaves both unset and
+      // rolls the connector's short steady-state window.
+      const anchor = this.isoOf(run.requested_window_end) || this.ops.lagosDate();
+      const backfillFrom = this.isoOf(run.requested_window_start);
+      const result: any = await this.jumiaIngest.pull(
+        anchor,
+        backfillFrom && backfillFrom < anchor ? { backfillFrom } : undefined
+      );
       // Unmapped riders quarantine through the shared path; these two cover the
       // Jumia-specific signals the aggregate surfaces.
       await this.alertUnmatchedDrivers();

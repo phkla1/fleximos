@@ -132,7 +132,7 @@ export class JumiaIngestService {
     return { byNin, byPhone };
   }
 
-  async pull(nominalDate?: string) {
+  async pull(nominalDate?: string, opts?: { backfillFrom?: string }) {
     const config = jumiaConfigFromEnv();
     if (!config) return { received: 0, mapped: 0, unmapped: 0, auto_mapped: 0, skipped: "not_configured" as const };
     await this.ensureSchema();
@@ -145,7 +145,7 @@ export class JumiaIngestService {
 
     const eventDate = nominalDate || this.ops.lagosDate();
     const connector = new JumiaConnector(config);
-    const day: JumiaDay = await connector.pullDay(eventDate);
+    const day: JumiaDay = await connector.pullDay(eventDate, opts);
     const now = new Date().toISOString();
 
     // 1) Upsert the driver roster and auto-map each driver to an operator by EXACT

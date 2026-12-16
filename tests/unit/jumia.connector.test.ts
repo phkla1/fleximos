@@ -9,6 +9,9 @@ import {
 test("helpers: date, amount, phone, name, type parsing", () => {
   assert.equal(parseEventDate("10 Dec 2026"), "2026-12-10");
   assert.equal(parseEventDate("2026-12-10"), "2026-12-10");
+  assert.equal(parseEventDate("2026-12-15T12:00:00"), "2026-12-15"); // live txn createdAt shape
+  assert.equal(parseEventDate("2026-12-15 12:00:00"), "2026-12-15");
+  assert.equal(parseEventDate("2026-12-155"), null);
   assert.equal(parseEventDate("garbage"), null);
   assert.equal(parseAmount("1,612.5"), 1612.5);
   assert.equal(parseAmount(""), null);
@@ -97,5 +100,22 @@ test("toDriverRow derives full name, phone key, active flag", () => {
   assert.equal(d.full_name, "Erinfolamin Saheed");
   assert.equal(d.phone_key, "9028392930");
   assert.equal(d.document_id, "FFF19646AB95");
+  assert.equal(d.active, true);
+});
+
+test("toDriverRow reads the LIVE portal roster shape (camelCase, portal id, idNumber)", () => {
+  // The real /drivers payload (confirmed 16 Dec 2026): camelCase, a stable `id`,
+  // phoneNumber, and idNumber (NIN or other gov ID). The connector must key on `id`.
+  const d = toDriverRow({
+    id: "a1b2c3d4", firstName: "JAMIU", lastName: "ADISA",
+    email: "JAMIU@EXAMPLE.COM", phoneNumber: "+234-7057992868",
+    idNumber: "86224958559", isAllocated: true, status: "ACTIVE"
+  });
+  assert.equal(d.jumia_driver_id, "a1b2c3d4");   // the portal id, not the ID number
+  assert.equal(d.full_name, "JAMIU ADISA");
+  assert.equal(d.phone, "+234-7057992868");
+  assert.equal(d.phone_key, "7057992868");
+  assert.equal(d.document_id, "86224958559");     // idNumber -> NIN candidate
+  assert.equal(d.email, "jamiu@example.com");
   assert.equal(d.active, true);
 });

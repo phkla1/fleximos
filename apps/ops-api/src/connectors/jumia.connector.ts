@@ -142,7 +142,9 @@ export function parseEventDate(value: unknown): string | null {
     const mo = MONTHS[m[2].slice(0, 3).toLowerCase()];
     if (mo) return `${m[3]}-${mo}-${m[1].padStart(2, "0")}`;
   }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; // already ISO
+  // Accept a bare ISO date OR the date part of an ISO datetime ("2026-12-15T12:00:00").
+  const iso = s.match(/^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/);
+  if (iso) return iso[1];
   return null;
 }
 
@@ -189,24 +191,31 @@ export function toTransactionRow(o: Record<string, unknown>): JumiaTransactionRo
   };
 }
 
+// Live roster shape (confirmed 16 Dec 2026): camelCase with a stable portal `id`,
+// firstName/lastName, phoneNumber, idNumber (a NIN or other gov ID), status. Older
+// fixtures used flat snake_case; read the live shape first, fall back to fixtures.
 export function toDriverRow(o: Record<string, unknown>): JumiaDriverRow {
-  const first = o.first_name != null ? String(o.first_name).trim() : "";
-  const last = o.last_name != null ? String(o.last_name).trim() : "";
+  const first = o.firstName != null ? String(o.firstName).trim() : (o.first_name != null ? String(o.first_name).trim() : "");
+  const last = o.lastName != null ? String(o.lastName).trim() : (o.last_name != null ? String(o.last_name).trim() : "");
   const full = `${first} ${last}`.trim() || null;
-  const doc = o.document_id != null ? String(o.document_id).trim() : null;
-  const activeRaw = o.active;
+  const portalId = o.id != null ? String(o.id).trim() : null;
+  // idNumber is the government ID the driver registered with — a NIN for some,
+  // a licence/other ID for others. It is the NIN *candidate*; phone is the primary key.
+  const idNum = o.idNumber != null ? String(o.idNumber).trim() : (o.document_id != null ? String(o.document_id).trim() : null);
+  const phone = o.phoneNumber != null ? String(o.phoneNumber).trim() : (o.phone != null ? String(o.phone).trim() : null);
+  const statusRaw = o.status != null ? String(o.status).trim() : null;
   return {
-    jumia_driver_id: doc, // DOCUMENT ID is the stable id until a portal driver id is confirmed
+    jumia_driver_id: portalId || idNum, // stable portal id; fall back to the ID number
     first_name: first || null,
     last_name: last || null,
     full_name: full,
     full_name_norm: full ? normName(full) : null,
-    phone: o.phone != null ? String(o.phone).trim() : null,
-    phone_key: phoneKey(o.phone),
+    phone,
+    phone_key: phoneKey(phone),
     email: o.email != null ? String(o.email).trim().toLowerCase() : null,
-    document_id: doc,
-    status: o.status != null ? String(o.status).trim() : null,
-    active: typeof activeRaw === "boolean" ? activeRaw : (activeRaw != null ? /active|true|1/i.test(String(activeRaw)) : null),
+    document_id: idNum,
+    status: statusRaw,
+    active: statusRaw != null ? /active/i.test(statusRaw) : (typeof o.active === "boolean" ? o.active : null),
     raw: o
   };
 }
@@ -335,8 +344,10 @@ export class JumiaConnector {
     }
   }
 
-  // Pull one day. In fixture mode, read the JSON fixture (used by tests + a dry run).
-  async pullDay(eventDate: string): Promise<JumiaDay> {
+  // Pull the window ending on eventDate. A one-time go-live backfill passes
+  // backfillFrom to reach back to the portal's retention horizon; steady-state omits
+  // it and rolls the short windowDays window. In fixture mode, read the JSON fixture.
+  async pullDay(eventDate: string, opts?: { backfillFrom?: string }): Promise<JumiaDay> {
     if (this.config.fixtureFile) {
       const fs = await import("node:fs");
       const parsed = JSON.parse(fs.readFileSync(this.config.fixtureFile, "utf8"));
@@ -347,105 +358,189 @@ export class JumiaConnector {
         drivers: (parsed.drivers || []).map(toDriverRow)
       };
     }
-    return this.scrapeDay(eventDate);
+    return this.scrapeDay(eventDate, opts?.backfillFrom);
   }
 
-  // LIVE-VALIDATION-REQUIRED. Drives the portal with the persisted session and
-  // collects the backend JSON the tables render from (our own session reading its
-  // own responses; no credential handling). Selectors/endpoints/pagination to be
-  // confirmed in the one assisted-session run before this is armed.
-  // Live-validated 12 Dec 2026. The portal is an Angular SPA: each surface is an
-  // infinite-scroll table that fetches the NEXT limit/offset page when the table
-  // container is scrolled near its bottom (a `scroll` event on div.table-container
-  // — a synthetic mouse-wheel does NOT trip it; export is broken; there is no
-  // paginator). We never call the backend API ourselves; we drive the UI and read
-  // the responses the SPA itself makes. Lists come back most-recent-first, so we
-  // stop scrolling a dated surface once its oldest loaded row predates the window.
+  // Live-validated 16 Dec 2026. The portal's three surfaces are backed by paged JSON
+  // endpoints on api-production-services.jumia.com. There is no usable Export, and the
+  // UI table lazy-loads only ~40 rows per scroll (headless scrolling never advances the
+  // offset), so we drive the SPA ONCE to capture each surface's real request — its URL
+  // and the Authorization header the app itself attaches — then page that same endpoint
+  // with our own session's token. Our data, our login, GET only, gentle rate.
+  // Observed contract:
+  //   packages     bare JSON array; page size capped at 100; sorted eventDate DESC;
+  //                ~30-day retention; server-side date-filter params are ignored.
+  //   transactions array under {source,createdAtFrom,createdAtTo}; max range ~31 days
+  //                (wider => HTTP 400); offset-paged; no page-size cap (we use 500).
+  //   drivers      full roster; small; paged (cap 100). camelCase with a stable `id`.
   private readonly PKG_RE = /hmt-stops\/api\/partners\/[^/]+\/packages/;
   private readonly TXN_RE = /invoicing\/api\/v1\/partners\/[^/]+\/transactions(\?|$)/; // NOT …/transactions/types
   private readonly DRV_RE = /skydrivers\/api\/v1\/partners\/[^/]+\/drivers(\?|$)/;
+  private readonly TXN_MAX_RANGE_DAYS = 28; // stay safely under the portal's ~31-day cap
+  private readonly PAGE_PAUSE_MS = 400;     // gentle rate between pages
 
-  private async scrapeDay(eventDate: string): Promise<JumiaDay> {
+  private async scrapeDay(eventDate: string, backfillFrom?: string): Promise<JumiaDay> {
     if (!this.config.sessionFile) throw new Error("Jumia: no session file configured; capture a login session first.");
     // Fail fast (and visibly, in the job run) rather than launch a browser just to
     // scrape nothing when the login has lapsed — someone must refresh it first.
     const session = sessionStatusFromFile(this.config.sessionFile);
     if (!session.present || !session.jwt_present) throw new Error("Jumia: no valid login session on file; refresh it in Revenue sources.");
     if (session.expired) throw new Error("Jumia: login session expired; refresh it in Revenue sources to resume the revenue pull.");
+
+    // Steady-state rolls a short window; a one-time backfill reaches back to the
+    // retention horizon. Clamp the start so we never request before ~40 days ago
+    // (the portal retains ~30; the extra days are headroom, not a wider pull).
+    const horizon = this.isoShift(eventDate, -40);
+    const windowStart = backfillFrom
+      ? (backfillFrom > horizon ? backfillFrom : horizon)
+      : this.isoShift(eventDate, -(Math.max(1, this.config.windowDays) - 1));
+
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({ headless: true });
     try {
       const context = await browser.newContext({ storageState: this.config.sessionFile, viewport: { width: 1500, height: 1000 } });
       const page = await context.newPage();
 
-      // Capture the backend JSON responses the SPA fetches, routed by exact endpoint
-      // (loose matching would fold the transaction-TYPES list into transactions).
-      const captured: { packages: any[]; transactions: any[]; drivers: any[] } = { packages: [], transactions: [], drivers: [] };
-      page.on("response", async (res: any) => {
-        const url = res.url();
-        if (!res.ok()) return;
-        const isPkg = this.PKG_RE.test(url), isTxn = this.TXN_RE.test(url), isDrv = this.DRV_RE.test(url);
-        if (!isPkg && !isTxn && !isDrv) return;
-        let body: any; try { body = await res.json(); } catch { return; }
-        const rows = Array.isArray(body) ? body : (body?.data || body?.content || body?.items || []);
-        if (!Array.isArray(rows) || !rows.length) return;
-        if (isPkg) captured.packages.push(...rows);
-        else if (isTxn) captured.transactions.push(...rows);
-        else if (isDrv) captured.drivers.push(...rows);
+      // 1) Discover each surface's live request (URL + auth headers) by driving the SPA
+      //    once. We capture, we do not scrape the rendered rows.
+      const seen: Record<string, { url: string; headers: Record<string, string> }> = {};
+      page.on("request", async (req: any) => {
+        if (req.method() !== "GET") return;
+        const url = req.url();
+        const kind = this.PKG_RE.test(url) ? "pkg" : this.TXN_RE.test(url) ? "txn" : this.DRV_RE.test(url) ? "drv" : null;
+        if (!kind || seen[kind]) return;
+        try { seen[kind] = { url, headers: this.replayHeaders(await req.allHeaders()) }; } catch { /* ignore */ }
       });
+      await this.visit(page, "/package-details");
+      await this.visit(page, "/transaction-details");
+      await this.visit(page, "/drivers");
+      if (!seen.pkg && !seen.txn && !seen.drv) {
+        // No authenticated request fired — the session bounced to login. Surface it as
+        // a clear, actionable failure rather than returning an empty (and misleading) day.
+        throw new Error("Jumia: session did not authenticate (portal redirected to login); refresh it in Revenue sources.");
+      }
 
-      // Window start: the connector re-pulls a rolling window each run, so stragglers
-      // (e.g. a fee posted a day late) are caught by a later idempotent run.
-      const ws = new Date(eventDate + "T00:00:00Z");
-      ws.setUTCDate(ws.getUTCDate() - Math.max(0, this.config.windowDays - 1));
-      const windowStart = ws.toISOString().slice(0, 10);
-
-      await this.loadAll(page, "/package-details", () => captured.packages, (r) => String(r.eventDate || "").slice(0, 10), windowStart);
-      await this.loadAll(page, "/transaction-details", () => captured.transactions, (r) => String(r.createdAt || "").slice(0, 10), windowStart);
-      await this.loadAll(page, "/drivers", () => captured.drivers, null, null); // full roster, no date window
+      // 2) Page each endpoint with our own token.
+      const packages = seen.pkg ? await this.pagePackages(context, seen.pkg, windowStart) : [];
+      const transactions = seen.txn ? await this.pageTransactions(context, seen.txn, windowStart, eventDate) : [];
+      const drivers = seen.drv ? await this.pageDrivers(context, seen.drv) : [];
 
       return {
         event_date: eventDate,
-        packages: captured.packages.map(toPackageRow),
-        transactions: captured.transactions.map(toTransactionRow),
-        drivers: captured.drivers.map(toDriverRow)
+        packages: packages.map(toPackageRow),
+        transactions: transactions.map(toTransactionRow),
+        drivers: drivers.map(toDriverRow)
       };
     } finally {
       await browser.close();
     }
   }
 
-  // Navigate to a surface and scroll its table until the SPA stops loading new rows
-  // (end of data) or, for a dated surface, until the oldest loaded row predates the
-  // window. Safe caps bound every loop so a UI change can never hang the job.
-  private async loadAll(
-    page: any, path: string,
-    getRows: () => any[],
-    dateOf: ((r: any) => string) | null,
-    windowStart: string | null
-  ): Promise<void> {
-    await page.goto(`${this.config.baseUrl}${path}`, { waitUntil: "domcontentloaded", timeout: 45000 });
-    await page.waitForTimeout(6000); // first page of results
-    let stable = 0;
-    for (let i = 0; i < 80; i++) {
-      const before = getRows().length;
-      await page.evaluate(() => {
-        const el = (document.querySelector("div.table-container") || document.querySelector("table")?.parentElement) as HTMLElement | null;
-        if (!el) return;
-        el.scrollTop = Math.min(el.scrollTop + 600, el.scrollHeight);
-        el.dispatchEvent(new Event("scroll", { bubbles: true }));
-        if (el.scrollHeight - el.scrollTop - el.clientHeight < 150) {
-          el.scrollTop = el.scrollHeight;
-          el.dispatchEvent(new Event("scroll", { bubbles: true }));
-        }
-      }).catch(() => {});
-      await page.waitForTimeout(2300);
-      const rows = getRows();
-      if (rows.length === before) { if (++stable >= 3) break; } else stable = 0;
-      if (dateOf && windowStart && rows.length) {
-        const oldest = rows.map(dateOf).filter(Boolean).sort()[0];
-        if (oldest && oldest < windowStart) break;
+  // Keep only the headers that authenticate/negotiate the request; drop browser noise.
+  private replayHeaders(h: Record<string, string>): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const k of Object.keys(h)) {
+      const lk = k.toLowerCase();
+      if (lk === "authorization" || lk === "accept" || lk === "accept-language" || lk.startsWith("x-")) out[k] = h[k];
+    }
+    return out;
+  }
+
+  private isoShift(iso: string, days: number): string {
+    const d = new Date(iso + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+
+  private async visit(page: any, path: string): Promise<void> {
+    try { await page.goto(`${this.config.baseUrl}${path}`, { waitUntil: "domcontentloaded", timeout: 45000 }); } catch { /* the request may still have fired */ }
+    await page.waitForTimeout(7000); // let the SPA issue its first data request
+  }
+
+  private rowsOf(body: any): any[] {
+    if (Array.isArray(body)) return body;
+    return body?.data || body?.content || body?.items || body?.results || [];
+  }
+
+  private withParams(url: string, params: Record<string, string | number | null>): string {
+    const u = new URL(url);
+    for (const [k, v] of Object.entries(params)) { if (v === null) u.searchParams.delete(k); else u.searchParams.set(k, String(v)); }
+    return u.toString();
+  }
+
+  private async getJson(context: any, url: string, headers: Record<string, string>): Promise<{ status: number; rows: any[] }> {
+    const res = await context.request.get(url, { headers, timeout: 30000 });
+    let body: any = null; try { body = await res.json(); } catch { /* non-JSON error body */ }
+    return { status: res.status(), rows: this.rowsOf(body) };
+  }
+
+  private async pause(): Promise<void> { await new Promise((r) => setTimeout(r, this.PAGE_PAUSE_MS)); }
+
+  // Packages: sorted newest-first, page size capped at 100. Walk until a page is empty
+  // or its oldest row predates the window (sorted DESC => everything after is older).
+  private async pagePackages(context: any, ep: { url: string; headers: Record<string, string> }, windowStart: string): Promise<any[]> {
+    const LIMIT = 100, MAX_PAGES = 80;
+    const out: any[] = [];
+    let offset = 0;
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const { status, rows } = await this.getJson(context, this.withParams(ep.url, { limit: LIMIT, offset }), ep.headers);
+      if (status !== 200 || rows.length === 0) break;
+      for (const r of rows) { const d = String(r?.eventDate || "").slice(0, 10); if (!d || d >= windowStart) out.push(r); }
+      const oldest = rows.map((r: any) => String(r?.eventDate || "").slice(0, 10)).filter(Boolean).sort()[0];
+      if (oldest && oldest < windowStart) break;
+      offset += rows.length;
+      await this.pause();
+    }
+    return out;
+  }
+
+  // Transactions: date-range (max ~31 days per request) + offset paging. Chunk the
+  // window into <=28-day slices so a long backfill never trips the range cap.
+  private async pageTransactions(context: any, ep: { url: string; headers: Record<string, string> }, windowStart: string, eventDate: string): Promise<any[]> {
+    const LIMIT = 500, MAX_PAGES = 200;
+    const out: any[] = [];
+    for (const [from, to] of this.dateSlices(windowStart, eventDate, this.TXN_MAX_RANGE_DAYS)) {
+      let offset = 0;
+      for (let i = 0; i < MAX_PAGES; i++) {
+        const url = this.withParams(ep.url, { createdAtFrom: `${from}T00:00:00`, createdAtTo: `${to}T23:59:59`, limit: LIMIT, offset });
+        const { status, rows } = await this.getJson(context, url, ep.headers);
+        if (status !== 200 || rows.length === 0) break;
+        out.push(...rows);
+        offset += rows.length;
+        await this.pause();
       }
     }
+    return out;
+  }
+
+  // Drivers: full roster, paged until a short page (cap 100).
+  private async pageDrivers(context: any, ep: { url: string; headers: Record<string, string> }): Promise<any[]> {
+    const LIMIT = 100, MAX_PAGES = 50;
+    const out: any[] = [];
+    let offset = 0;
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const { status, rows } = await this.getJson(context, this.withParams(ep.url, { limit: LIMIT, offset }), ep.headers);
+      if (status !== 200 || rows.length === 0) break;
+      out.push(...rows);
+      if (rows.length < LIMIT) break;
+      offset += rows.length;
+      await this.pause();
+    }
+    return out;
+  }
+
+  // Inclusive date slices of at most maxDays each, ascending.
+  private dateSlices(startIso: string, endIso: string, maxDays: number): [string, string][] {
+    const slices: [string, string][] = [];
+    const end = new Date(endIso + "T00:00:00Z");
+    let s = new Date(startIso + "T00:00:00Z");
+    if (s > end) s = new Date(end);
+    while (s <= end) {
+      const e = new Date(s); e.setUTCDate(e.getUTCDate() + maxDays - 1);
+      const sliceEnd = e > end ? end : e;
+      slices.push([s.toISOString().slice(0, 10), sliceEnd.toISOString().slice(0, 10)]);
+      s = new Date(sliceEnd); s.setUTCDate(s.getUTCDate() + 1);
+    }
+    return slices;
   }
 }
