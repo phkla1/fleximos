@@ -2,17 +2,23 @@ import crypto from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { DatabaseService } from "./database.service.js";
 import { OpsService } from "./ops.service.js";
+import { DeliveriesImportService } from "./deliveries-import.service.js";
 import {
   JumiaConnector, jumiaConfigFromEnv, aggregateJumia, phoneKey,
-  type JumiaDay, type JumiaDriverRow
+  type JumiaDay, type JumiaDriverRow, type RiderDayGross
 } from "./connectors/jumia.connector.js";
 
+// Jumia is a per-STOP delivery business, so — like Speedaf — operators earn the
+// company-controlled ALLOCATED rate per delivered stop (resolved from
+// ops_delivery_allocated_prices at read time), NOT the raw fee Jumia pays us.
+// Jumia's actual per-stop fee is carried as the batch's contract revenue, so the
+// company margin (contract − allocated) is real. Jumia therefore materializes onto
+// the shared delivery batch/assignment model under this delivery customer; the old
+// platform account is retired (kept inactive only as a data tag on the raw tables).
 const PLATFORM_ACCOUNT_ID = "platform_jumia_lagos";
-// Jumia figures are the actual gross delivery fee Jumia pays for a stop. We apply no
-// Jumia-specific payout model (owner: "actual gross… doesn't change the generic amount
-// we allocate for driver performance"). Net = gross until a standard allocation is set;
-// this single constant is the only thing to change if a commission is confirmed.
-const COMMISSION_RATE = 0;
+const JUMIA_CUSTOMER_ID = "dcustomer_jumia";
+const JUMIA_CUSTOMER_NAME = "Jumia Logistics (Lagos)";
+const JUMIA_MANIFEST_REF = "jumia-ingest";
 
 function normNin(value: unknown): string | null {
   const digits = String(value ?? "").replace(/\D/g, "");
@@ -26,7 +32,8 @@ export class JumiaIngestService {
 
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
-    @Inject(OpsService) private readonly ops: OpsService
+    @Inject(OpsService) private readonly ops: OpsService,
+    @Inject(DeliveriesImportService) private readonly deliveriesImport: DeliveriesImportService
   ) {}
 
   configured() {
@@ -96,12 +103,28 @@ export class JumiaIngestService {
         created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL
       );
     `);
+    // The platform-account row survives only as a data tag on the raw Jumia
+    // tables; it is RETIRED (inactive) so Jumia never flows through the
+    // ride-platform / daily-record path again. Revenue-sources hides it.
     await this.db.exec(
       `INSERT INTO ops_platform_accounts
         (platform_account_id, platform, display_name, vehicle_type, account_subtype, credentials_key, is_active, created_at, updated_at)
-       VALUES ($1, 'jumia', 'Jumia Logistics (Lagos)', 'motorbike', 'delivery', 'JUMIA_LAGOS', TRUE, NOW(), NOW())
-       ON CONFLICT (platform_account_id) DO NOTHING`,
+       VALUES ($1, 'jumia', 'Jumia Logistics (Lagos) [retired]', 'motorbike', 'delivery', 'JUMIA_LAGOS', FALSE, NOW(), NOW())
+       ON CONFLICT (platform_account_id) DO UPDATE SET is_active = FALSE, updated_at = NOW()`,
       [PLATFORM_ACCOUNT_ID]
+    );
+    // Jumia as a DELIVERY CUSTOMER: operators earn the allocated rate per stop;
+    // contract_price_ngn is 0 because the real company revenue is the actual
+    // per-stop fee carried on each assignment (ops_delivery_assignments
+    // .contract_revenue_ngn), not a flat per-package price.
+    await this.db.exec(
+      `INSERT INTO ops_delivery_customers
+        (delivery_customer_id, name, contact, notes, contract_price_ngn, status,
+         integration_mode, connector_provider, created_at, updated_at)
+       VALUES ($1, $2, NULL, $3, 0, 'active', 'api', 'jumia', NOW(), NOW())
+       ON CONFLICT (delivery_customer_id) DO NOTHING`,
+      [JUMIA_CUSTOMER_ID, JUMIA_CUSTOMER_NAME,
+       "Revenue = actual Jumia per-stop fees (carried per assignment); operators earn the allocated per-stop rate."]
     );
   }
 
@@ -178,16 +201,10 @@ export class JumiaIngestService {
       );
       if (d.full_name_norm) riderToDriverId.set(d.full_name_norm, driverId);
       driverHint.set(driverId, d);
-      if (operatorId) {
-        try {
-          await this.ops.registerPlatform(operatorId, {
-            platform_account_id: PLATFORM_ACCOUNT_ID,
-            platform_operator_id: driverId,
-            registration_status: "active"
-          });
-          autoMapped++;
-        } catch { /* existing/conflicting registration is fine */ }
-      }
+      // Jumia is a delivery customer, not a ride platform: the driver->operator
+      // link on ops_jumia_drivers IS the attribution (read by the delivery
+      // materialization below). No ride-platform registration is created.
+      if (operatorId) autoMapped++;
     }
 
     // 2) Upsert raw packages + transactions (idempotent on their natural keys).
@@ -262,64 +279,127 @@ export class JumiaIngestService {
       );
     }
 
-    // 4) Rollup: one record per rider/day keyed by the Jumia driver id, so
-    //    ingestDailyRecords resolves the operator (or quarantines + alerts) exactly as
-    //    Bolt/inDrive do. Unknown fee types are excluded by the aggregate, not here.
-    const byDate = new Map<string, any[]>();
-    for (const r of agg.perRiderDay) {
-      if (r.gross_ngn <= 0) continue;
-      const driverId = riderToDriverId.get(r.rider_name_norm) || r.rider_name; // name hop within Jumia
-      const hint = driverHint.get(driverId);
-      const gross = Math.round(r.gross_ngn * 100) / 100;
-      const net = Math.round(gross * (1 - COMMISSION_RATE) * 100) / 100;
-      const record = {
-        platform_operator_id: driverId,
-        driver_name: hint?.full_name || r.rider_name,
-        driver_phone: hint?.phone || null,
-        trips_total: r.entity_count,
-        trips_completed: r.entity_count,
-        trips_cancelled: 0, trips_no_response: 0, trips_rejected: 0,
-        ride_revenue_ngn: gross,
-        net_earnings_ngn: net,
-        booking_fees_ngn: Math.round((gross - net) * 100) / 100,
-        cash_trips: 0, card_trips: 0,
-        acceptance_pct: null, cancellation_pct: null, completion_pct: 100,
-        hours_online: 0, last_seen_at: null, current_status: "checked_out",
-        data_quality: "derived",
-        provenance: { connector: "jumia", source: "partner_portal", commission_rate: COMMISSION_RATE },
-        raw_payload: { rider_name: r.rider_name, stops: r.entity_count, gross, stop_ids: r.stop_ids }
-      };
-      if (!byDate.has(r.event_date)) byDate.set(r.event_date, []);
-      byDate.get(r.event_date)!.push(record);
-    }
-    // Attribution (operator mapped vs quarantined) is decided inside
-    // ingestDailyRecords against the registration table, so take the counts from its
-    // result rather than re-guessing them here.
-    let mapped = 0, unmapped = 0, revenueDays = 0;
-    for (const [recordDate, records] of byDate) {
-      try {
-        const res: any = await this.ops.ingestDailyRecords(
-          { platform_account_id: PLATFORM_ACCOUNT_ID, record_date: recordDate, source: "live", records },
-          "person_system"
-        );
-        mapped += Number(res.records_upserted || 0);
-        unmapped += Number(res.records_rejected || 0);
-        revenueDays++;
-      } catch { /* one bad date shouldn't sink the rest */ }
-    }
+    // 4) Materialize onto the shared delivery batch/assignment model under the
+    //    Jumia delivery customer. Operators earn the ALLOCATED per-stop rate
+    //    (resolved at read time, like Speedaf); each assignment carries Jumia's
+    //    actual per-stop fees as contract revenue. A rider with no mapped operator
+    //    stays uncredited and visible in ops_jumia_drivers (operator_id NULL).
+    const mat = await this.materializeDelivery(agg.perRiderDay, "person_system");
 
     return {
       received: day.packages.length,
       transactions: day.transactions.length,
       drivers: day.drivers.length,
-      mapped,
-      unmapped,
+      mapped: mat.credited_operator_days,
+      unmapped: mat.uncredited_rider_days,
       auto_mapped: autoMapped,
       multi_rider_entities: agg.multiRiderEntities.length,
       unknown_txn_types: agg.unknownTxnTypes.length,
       orphan_entities: agg.orphanEntities.length,
-      revenue_days_rolled: revenueDays
+      revenue_days_rolled: mat.days
     };
+  }
+
+  private dayKey(value: unknown): string {
+    const text = String(value || "");
+    const m = text.match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : text;
+  }
+
+  // Build per-operator, per-day delivery tallies from the Jumia aggregate and write
+  // them onto the shared delivery batch/assignment model (deliveries-import). The
+  // owner-chosen unit is the earning STOP (Jumia's own billing unit): assigned =
+  // delivered = stop count; contractRevenue = actual summed stop fees (so company
+  // margin is real). Operator attribution is the exact driver->operator link on
+  // ops_jumia_drivers. Idempotent per day via materializeImportDay.
+  private async materializeDelivery(perRiderDay: RiderDayGross[], actorPersonId: string) {
+    const driverRows = await this.db.many<any>(
+      "SELECT full_name_norm, operator_id FROM ops_jumia_drivers WHERE operator_id IS NOT NULL AND full_name_norm IS NOT NULL"
+    );
+    const riderToOperator = new Map<string, string>();
+    for (const d of driverRows) if (!riderToOperator.has(d.full_name_norm)) riderToOperator.set(d.full_name_norm, String(d.operator_id));
+    const operators = await this.db.many<any>(
+      "SELECT operator_id, amoeba_id, operator_class FROM ops_operators WHERE operator_status = 'active'"
+    );
+    const opMeta = new Map<string, { amoebaId: string; operatorClass: string }>();
+    for (const o of operators) opMeta.set(String(o.operator_id), { amoebaId: String(o.amoeba_id || ""), operatorClass: String(o.operator_class || "rider") });
+
+    type Tally = { amoebaId: string; assigned: number; delivered: number; failed: number; returned: number; contractRevenue: number };
+    const byDate = new Map<string, Map<string, Tally>>();
+    const touchedDates = new Set<string>();
+    let uncredited = 0;
+    for (const r of perRiderDay) {
+      if (r.entity_count <= 0) continue;
+      const date = this.dayKey(r.event_date);
+      touchedDates.add(date);
+      const operatorId = r.rider_name_norm ? riderToOperator.get(r.rider_name_norm) : undefined;
+      const meta = operatorId ? opMeta.get(operatorId) : undefined;
+      if (!operatorId || !meta || !meta.amoebaId) { uncredited++; continue; }
+      const perOp = byDate.get(date) || new Map<string, Tally>();
+      const t = perOp.get(operatorId) || { amoebaId: meta.amoebaId, assigned: 0, delivered: 0, failed: 0, returned: 0, contractRevenue: 0 };
+      t.assigned += r.entity_count;
+      t.delivered += r.entity_count;
+      t.contractRevenue += r.gross_ngn;
+      perOp.set(operatorId, t);
+      byDate.set(date, perOp);
+    }
+
+    let creditedOperatorDays = 0;
+    for (const [date, perOp] of byDate) {
+      for (const t of perOp.values()) t.contractRevenue = Math.round(t.contractRevenue * 100) / 100;
+      await this.deliveriesImport.materializeImportDay(JUMIA_CUSTOMER_ID, date, JUMIA_MANIFEST_REF, perOp, actorPersonId);
+      creditedOperatorDays += perOp.size;
+    }
+    // A date whose riders all became unmapped still needs its stale assignments
+    // cleared — materialize an empty operator set for it.
+    for (const date of touchedDates) {
+      if (byDate.has(date)) continue;
+      await this.deliveriesImport.materializeImportDay(JUMIA_CUSTOMER_ID, date, JUMIA_MANIFEST_REF, new Map(), actorPersonId);
+    }
+    return { days: touchedDates.size, credited_operator_days: creditedOperatorDays, uncredited_rider_days: uncredited };
+  }
+
+  // One-time, idempotent conversion of ALL stored Jumia history from the old
+  // pass-through daily-record basis to the allocated delivery model: re-aggregate
+  // every stored package/transaction, materialize batches/assignments for every
+  // day, then delete the retired platform account's daily records so revenue is
+  // never counted twice. Safe to re-run (materialization is per-day idempotent).
+  async reconcileHistory() {
+    await this.ensureSchema();
+    const pkgs = await this.db.many<any>(
+      "SELECT stop_id, rider_name, rider_name_norm, event_date FROM ops_jumia_packages WHERE platform_account_id=$1",
+      [PLATFORM_ACCOUNT_ID]
+    );
+    const txns = await this.db.many<any>(
+      "SELECT transaction_number, stop_id, transaction_type, type_norm, type_level, total_amount_ngn, transaction_date FROM ops_jumia_transactions WHERE platform_account_id=$1",
+      [PLATFORM_ACCOUNT_ID]
+    );
+    // Rebuild a JumiaDay from the raw store (only the fields aggregateJumia reads)
+    // and aggregate across every day at once (perRiderDay is keyed by rider+date).
+    const day = {
+      packages: pkgs.map((p) => ({
+        tracking_number: "", stop_id: String(p.stop_id || ""),
+        service_code: null, payment_method: null, size: null, zone: null,
+        event_date: this.dayKey(p.event_date), node_name: null,
+        rider_name: p.rider_name || null, rider_name_norm: p.rider_name_norm || null, raw: {}
+      })),
+      transactions: txns.map((t) => ({
+        transaction_number: String(t.transaction_number || ""), invoice_number: null,
+        stop_id: String(t.stop_id || ""), transaction_type: t.transaction_type || null,
+        type_norm: t.type_norm || null, type_level: t.type_level || null,
+        transaction_date: this.dayKey(t.transaction_date), total_amount_ngn: Number(t.total_amount_ngn || 0),
+        notes: null, raw: {}
+      })),
+      drivers: []
+    } as unknown as JumiaDay;
+    const agg = aggregateJumia(day);
+    const mat = await this.materializeDelivery(agg.perRiderDay, "person_system");
+    const before = await this.db.one<any>(
+      "SELECT COUNT(*)::int AS n FROM ops_platform_daily_records WHERE platform_account_id=$1",
+      [PLATFORM_ACCOUNT_ID]
+    );
+    await this.db.exec("DELETE FROM ops_platform_daily_records WHERE platform_account_id=$1", [PLATFORM_ACCOUNT_ID]);
+    return { ...mat, packages: pkgs.length, transactions: txns.length, daily_records_deleted: Number(before?.n || 0) };
   }
 
   private async operatorForDriverId(driverId: string | undefined): Promise<string | null> {

@@ -2433,6 +2433,15 @@ export class OpsService {
     if (!["api", "headless", "file", "manual"].includes(mode)) {
       throw new BadRequestException("integration_mode must be api, headless, file or manual.");
     }
+    // Setup guard: a platform account is a RIDE platform (operators earn the actual
+    // net fare). A per-package DELIVERY source must be a delivery customer so its
+    // operator earnings flow through the allocated-price model — never a pass-through
+    // of the partner's amount. This closes the gap that let Jumia bypass allocation.
+    if (String(body.account_subtype || "").toLowerCase() === "delivery") {
+      throw new BadRequestException(
+        "A delivery source cannot be a ride-platform account — create it as a delivery customer (Finance console) so operator pay uses the allocated per-package price."
+      );
+    }
     // A connector key only matters for the automated modes (api/headless); a
     // file/manual platform has no server credentials, so don't force one.
     const automated = mode === "api" || mode === "headless";

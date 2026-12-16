@@ -1,0 +1,538 @@
+s_no,name,provider_type,address,state,lga,lat,lng,coords_quality
+790,OCUVILLE EYE CENTRE,Optical / Ophthalmology,95 Ogudu Road (Marble House) By Abule Soko Bus Sto,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+791,DIVINE MEDICAL CENTRE,Hospital,"53, Norman Williams Street, Ikoyi, Lagos",Lagos,Eti-Osa,6.4432553,3.4168231,street
+792,ADEBAYO SPECIALIST HOSPITAL LAGOS,Hospital,"14 ajenifuja street, Governor's Rd, Ikotun",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+793,MED-IN SPECIALIST HOSPITAL,Hospital,"1&3 Osogbo Street, off Celestial Way, Ogudu, Ojota",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+794,HAVILLAH HOSPITAL,Hospital,"2 Emmanuel Ibitolu St, Aja, Lagos",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+795,GOLDEN CROSS INFIRMARY,Hospital,"22 Road, 2nd Ave, Festac Town, Lagos",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+796,STANDARD LIFE CARE HOSPITAL,Hospital,"6, Oreniwon Street, Off Agbe Road, Abule Egba",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+797,NUSAMIN CLINIC AND HOSPITAL,Hospital,34 APENA STREET SURULERE,Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+798,IBIJOLA MEDICAL CENTRE AND MATERNITY HOME,Hospital,"Km 31, LAGOS BADAGRY EXPRESSWAY, AGBARA BUSSTOP",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+799,SOLAD MEDICAL CENTRE & MATERNITY HOSPITAL,Hospital,"16, MARIA STREET, OFF CANDOS ROAD, BARUWA IPAJA",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+800,WELLPATH PHYSIOTHERAPY LAGOS,Physiotherapist,"169A Moshood Olugbani St, Victoria Island, Lagos 106104, Lagos",Lagos,Eti-Osa,6.4276487,3.4393458,street
+801,ADEMOLA HOSPITALS AND MATERNITY LTD,Hospital,"1 OMOWALE STREET,KM 28 CELE BUS STOP, IJANIKIN, Ag",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+802,CLEARVIEW OPTICS LIMITED,Optical / Ophthalmology,"100 NORMAN WILLIAMS STREET,OFF KEFFI BUS STOP , OFF RIBADU, IKOYI",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+803,ALHERI HOSPITAL AKUTE,Hospital,"10 Ojodu Abiodun Rd, Ojodu, Lagos",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+804,VCARE DIAGNOSTICS,Diagnostic Centres,"100 Adetokunbo Ademola Street, Victoria Island, La",Lagos,Eti-Osa,6.4265884,3.4293987,street
+805,MICEL HOSPITAL,Hospital,"4, Brown Street, Sholuyi, Gbagada 100242, Lagos",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+806,CHRIST FOUNDATION HOSPITAL,Hospital,"82 ALHAJA SINATU AJAYI ROAD, MOROGBO AGBARA",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+807,SILKIN HOSPITAL,Hospital,"1, Wahab Folorunsho Lane, Oke-ira, Ogba",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+808,AFRIGLOBAL MEDICARE LTD,Diagnostic Centres,"8, Mobolaji Bank Anthony Way, Ikeja",Lagos,Ikeja,6.5909716,3.3396578,street
+809,AIRE DENTAL CLINIC VI,Dentist,"2 Agunbiade Bankole Street, Off Aro Ologolo Road, Lekki, Lagos State",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+810,AIRE DENTAL CLINIC SURULERE,Dentist,"42 Shaki Crescent, Aguda, Surulere, Lagos.",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+811,COTTAGE MEDICARE HOSPITAL,Hospital,"18, IWAYA ROAD, ONIKE, YABA, LAGOS MAINLAND",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+812,AMANADEL DENTAL CLINIC AGO-PALACE,Dentist,"1, Lateef Aregbe Street, Opposite Grandmate Busstop",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+813,ALL SOUL’S CLINIC LIMITED APAPA,Hospital,"255, OJO ROAD, AJEGUNLE APAPA",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+814,AZIR HEALTH CARE,Hospital,"No. 47 Oduntan Street, Off Ikorodu Rd, Ikosi Ketu",Lagos,Ajeromi-Ifelodun,6.4551345,3.3359655,lga_centroid
+815,BEST CARE HOSPITAL,Hospital,"2A Keffi Street, off Awolowo Road, Ikoyi",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+816,CAREMAX HOSPITAL,Hospital,"12 Ajason Str, Off Lekki-Epe Expway, Songotedo",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+817,JUST VISION EYE CENTRE IKEJA,Optical / Ophthalmology,"1 Opebi Link Rd, Oregun, Ikeja",Lagos,Ikeja,6.5952052,3.363877,street
+818,FIRST HERITAGE HOSPITAL,Hospital,"33, Ayantuga Street,",Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+819,CENTRE FOR ADVANCED SPECIALTY SURGERY,Hospital,"16 Water Corporation Drive, Oniru, Victoria Island Lagos State.",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+820,CREST HOSPITAL LAGOS,Hospital,"159-161 Isuti road, Egan, Igando",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+821,GENEZLAND HOSPITAL,Hospital,"White house, kingdom hall, Abijo G. R. A. Rd, Eti-",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+822,HEILUNG KREUZ HOSPITAL,Hospital,"42 KM Lekki-Epe Expressway, Opp. Sapphire Gardens",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+823,FIRST GRACELAND HOSPITALS,Hospital,"OPP. ABIJO GRA 2ND GATE., 105101, Abijo",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+824,SPECTRUM DENTAL SURGERY,Dentist,"18 Olatunde Onimole St, Iganmu, Surulere",Lagos,Surulere,6.4923987,3.3481607,street
+825,TENDER TOUCH HOSPITAL,Hospital,"12, EJIGBO RD , ORISUNBARE SHASHA",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+826,MODEL SPECIALIST HOSPITAL,Hospital,"5 Tafawa Balewa Cres, Surulere, Lagos",Lagos,Surulere,6.4962201,3.3546649,street
+827,OH PRIME HOSPITAL (FORTICS LIFECARE LIMITED),Hospital,"13A John-Vic Igboanugo St, Lekki Phase I, Lekki",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+828,FALETI MEDICAL CENTRE,Hospital,"98 Baale St, Ajeromi-Ifelodun, Lagos",Lagos,Ajeromi-Ifelodun,6.4593502,3.3425659,street
+829,FIRST DOMINICAN HOSPITAL,Hospital,"27, Alhaji Masha Road, Surulere",Lagos,Surulere,6.502994,3.3489227,street
+830,ROLAYO MEDICAL CENTRE,Hospital,"5, Sule Maito Street,  Benson Bus Stop, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+831,CRYSTAL SPECIALIST HOSPITAL,Hospital,"148/150 Akowonjo Rd, Alimosho, Lagos",Lagos,Alimosho,6.6026596,3.3063318,street
+832,ULTIMATE EYE CLINIC,Optical / Ophthalmology,"26 Keffi Street, Ikoyi",Lagos,Eti-Osa,6.4458991,3.4151602,street
+833,VIEW PLUS OPTICAL,Optical / Ophthalmology,"27, Bode Thomas Street, Surulere",Lagos,Surulere,6.4901061,3.35482,street
+834,CLINIX HEALTH LIMITED ANTHONY/OSHODI/,Diagnostic Centres,"Block Xii, Plot B Alh. Adejumo Ave, Anthony Oshodi, Lagos",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+835,VISION AIDS EYE CLINIC,Optical / Ophthalmology,"43B Lasode Crescent off Ozumba Mbadiwe Rd,  Victoria Island",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+836,Dr Abimbola Awoliyi Memorial Hospital,Hospital,"183  Bamgbose St, Lagos Island, Lagos",Lagos,Lagos Island,6.5146557,3.4907375,lga_centroid
+837,SPECMAKERS VISION AND EYE HEALTH CENTRE,Optical / Ophthalmology,"129, Okota Road, Opposite GUO Transport, Okota",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+838,AFOLABI VINCENT MEMORIAL HOSPITAL LTD,Hospital,"78 Oworo Rd, Somolu, Lagos",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+839,FORTECARE SPECIALIST HOSPITAL,Hospital,"7A ADEWALE CRESCENT LSDPC LAYOUT OSHODI, LAGOS",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+840,CHRIST CITY OF PEACE HOSPITAL,Hospital,"4 YISA BELLO CLOSE, BAKERY BUS STOP, EGBEDA",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+841,GEO-MARIE HOSPITAL,Hospital,"35 Adepegba St, Abule Egba, Lagos",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+842,GOOD TIDINGS HOSPITAL,Hospital,"37/39 Fashoro St, Surulere, Lagos",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+843,MOTHER TERESA MEDICAL CENTRE,Hospital,"Off Malas B/Stop, 37 Liasu Rd, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+844,MORNINGSIDE SPECIALIST CLINIC,Hospital,"No. 20 Michael Adekoya Street, Off Ilupeju bypass, Ilupeju, Lagos",Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+845,ERICON CLINIC AND MATERNITY,Hospital,"8, LADIPO CLOSE, OLODI, APAPA",Lagos,Ajeromi-Ifelodun,6.4551345,3.3359655,lga_centroid
+846,OPEN DOOR HOSPITAL,Hospital,"4, Owutedo Street, Off Awori Street, Ile-Epo Alhaji bus-stop, Idimu Road, Lagos State",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+847,ZOE MEDICAL CENTRE,Hospital,"20, Gbemisola Street, Off Allen Avenue, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+848,DELTA CROWN HOSPITAL,Hospital,"14, Ajayi Street, Ketu",Lagos,Kosofe,6.5702525,3.3766,street
+849,MEDICENTRE IKOTUN,Hospital,"43 Ikotun-Idimu Road, Ikotun, Nigeria",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+850,DEJI CLINIC,Hospital,"5 Doyin Omololu Street, Ketu",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+851,ADONAI MEDICAL CENTER,Hospital,"34, Shaki Crescent Aguda, off Rosanwo, Akinyele Street, Animashaun",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+852,REGIS AND REINA HOSPITAL,Hospital,"41, INDUSTRIAL AVENUE SABO YABA",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+853,IKEJA MEDICAL CENTRE,Hospital,"11 Ogunmodede Street, Off Allen Avenue, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+854,TOLA CRESCENT MEDICAL CENTRE,Hospital,"94, FINBARR COLLEGE ROAD, AKOKA",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+855,MERIDIEM EYE CLINIC,Optical / Ophthalmology,"GROUND FLOOR, LAMLAT HOUSE, 270 IKORODU ROAD, OBANIKORO",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+856,CHRIST MEDICAL CENTRE,Hospital,"NULL DELISTED 28 Randle Rd, Apapa Quays, Lagos",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+857,PRIMROSE SPECIALIST HOSPITAL,Hospital,"4, Olusola Olude Close, Off Lanre Awolokun, Gbagada Phase II",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+858,GREAT FOUNDATION HOSPITAL,Hospital,"77, Odonla road, Odongunyan, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+859,OASIS DENTAL CLINIC LIMITED,Dentist,"16 Mabinuori Dawodu Street, By Charley Boy Bus Stop, Gbagada Phase One, Lagos.",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+860,RADIANT OPTICS LIMITED,Optical / Ophthalmology,"103 Allen Avenue, Omole Phase 1, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+861,LEX MEDICAL CENTRE,Hospital,"5, RALIAT ALABI STREET, IYANA MEIRAN, IJAIYE OJOKORO, LAGOS",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+862,KINGSWORD HOSPITAL AKUTE,Hospital,"1, Oyeyemi Street, Ajuwon road, Ajuwon",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+863,HILTON DENTAL SERVICES AND CONSULTING LTD AMUWO-ODOFIN,Dentist,BLK 14 PLT 221 CHIEF SUNNY OGBEIDE CLOSE DIAMOND ESTATE AMUWO ODOFIN,Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+864,RABBONI DENTAL CLINIC,Dentist,21 ROAD G CLOSE HOUSE 2 FESTAC TOWN,Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+865,VIVID VISION EYE CLINIC LIMITED,Optical / Ophthalmology,"10 Mabinuori Dawodu Strees, Gbagada Phase 1 By Charly Boy Bus-stop",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+866,GLAD TIDINGS MEDICAL CENTRE,Hospital,"Amusa Alabi St, Ipaja, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+867,RHEMAHAD EYE CLINIC,Optical / Ophthalmology,"First bank B/stop, Kudirat Abiola Way, beside yard 158, Oregun, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+868,FORST EYE CLINIC IKEJA,Optical / Ophthalmology,"14 KAYODE STREET OFF IJAYE ROAD, CATERPILLAR BUS STOP, OGBA",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+869,ROPERB DENTAL CLINIC,Dentist,"47, Adelabu Street, Off Masha Roundabout",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+870,VISION CAPITAL EYE HOSPITAL MAGODO,Optical / Ophthalmology,53 Jubillee-CMD/Magodo G.R.A phase II,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+871,VISION CAPITAL EYE HOSPITAL VICTORIA ISLAND,Optical / Ophthalmology,"Plot 1438, Sanusi Fafunwa street, Victoria Island",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+872,VISION CAPITAL EYE HOSPITAL AJAO,Optical / Ophthalmology,"7A Asa Afariogun street,Ajao Estate",Lagos,Oshodi-Isolo,6.5460922,3.3276868,street
+873,HEALING TOUCH HOSPITAL,Hospital,Ire akari estate Isolo,Lagos,Oshodi-Isolo,6.5246015,3.3221504,street
+874,ANIYUN HOSPITALS LIMITED,Hospital,"3, FEMI ADERIBIGBE CLOSE, IFAKO, GBAGADA",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+875,OSAGIE DENTAL CLINIC,Dentist,"Opposite Abalti Barracks, Ojuelegba, 5 Abeo Street, Surulere",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+876,VISION PLUS SPECIALIST EYE CLINIC,Optical / Ophthalmology,"10 Omotayo Ojo street off Majekodumi street, off Allen Ave, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+877,SONEX CLINICS LIMITED,Hospital,"3 Emordi St, Apapa, Lagos",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+878,BROAD PLACES RADIOLOGY,Diagnostic Centres,"15 Babatunde Street, Surulere, Lagos",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+879,ROYAL PINNACLE HOSPITAL,Hospital,"No. 39, DOSUMU STREET; OFF LAWANSON ROAD, (BY PAKO BUS STOP), ITIRE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+880,HEALING LAND HOSPITAL AND MATERNITY,Hospital,"106, Oke-Agbo Road, Ojo",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+881,HYGEI DENTAL CLINIC,Dentist,"14 Sowemimo St, Ikeja GRA",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+882,DE-FAVOURS DENTAL CLINIC,Dentist,118 OGUDU ROAD OJOTA LAGOS BESIDE CCD SUPERSTORE AFTER ECO BANK,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+883,LIFEGUARD HOSPITAL,Hospital,"32, Babatunde Adegboyega Street, Ibeshe Igbogbo-Baiyeku, Ajose B/S, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+884,DENTIST AT YOUR DOOR,Dentist,"28 Prince Bode Adebowale Cres, off Emma Abimbola, Lekki Phase I",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+885,BERNICE SPECIALIST HOSPITAL,Hospital,"318, Lagos Road,Ogolonto bus  stop,beside the BRT bridge at Ogolonto ikorodu.",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+886,KOTS DENTAL CLINICS,Dentist,"104, OGUNLANA DRIVE SURULERE",Lagos,Surulere,6.5073961,3.3526048,street
+887,FIDEI EYE CENTRE LTD,Optical / Ophthalmology,"69,Lagos Road Agric Bus stop beside Oak Hospital, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+888,HILTON DENTAL SERVICES AND CONSULTING LTD LEKKI,Dentist,13 Whitesand street opposite Eko Electricity distribution company by Ikate Bustop lekk,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+889,PREMIERE EYE CENTRE,Optical / Ophthalmology,"290 Ajose Adeogun St, Victoria Island",Lagos,Eti-Osa,6.431038,3.4315622,street
+890,STEVANS MEDICAL SERVICES LIMITED,Hospital,"17, Oriokuta Road Off Isawo Road, Agric Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+891,GLORIA HOSPITAL,Hospital,"9 Oladeinde Street, Anthony Village, off Idi Iroko Bus stop, Lagos",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+892,LIFESHADE HOSPITAL,Hospital,"3 Oshonigbehin Street, Ota-ona, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+893,PRIMUS HOSPITALS LTD,Hospital,"272, IJESHA ROAD, IJESHATEDO, SURULERE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+894,ALL SOULS INFIRMARY HOSPITAL,Hospital,"8,CHURCH STREET ELERE AGEGE",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+895,GOODNESS MEDICAL CENTRE,Hospital,"151, SHIBIRI ROAD, OPP-AWORI LOCAL",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+896,ALL SAINTS MODEL HOSPITAL,Hospital,"29, Sowemimo Street, Ojo Alaba International, Ojo",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+897,GOD'S APPLE CITY HOSPITAL,Hospital,"Grammar school bus-stop, No 32, Isheri-Holiday Inn, Off Olaleke Taiwo, Off Aina Street, Ojodu Berger",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+898,FANIMED HOSPITAL,Hospital,"1, LILY ROAD, LSDPC MEDIUM HOUSIN ESTATE, PHASE IV, OGBA",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+899,VIEW POINT SPECIALIST EYE CENTRE,Optical / Ophthalmology,"43, COKER  ROAD, ILUPEJU",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+900,COUNTY HOSPITAL,Hospital,"43/45 Isheri Rd, Aguda, Ogba",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+901,DAY DENTAL SPECIALIST CLINIC,Dentist,"7B, Mabinuori Dawodu St., Off Charly Boy Bus-Stop, Gbagada",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+902,MOUNT PISGAH HOSPITALS LIMITED,Hospital,"1, SAMUEL SODE STREET, OFF CELE-EGBE ROAD, IKOTUN",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+903,MEGA VISION LIMITED,Optical / Ophthalmology,"15, Allen Avenue, Allen Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+904,ROYALLIFE SPECIALIST HOSPITAL AND MATERNITY CENTRE LTD,Hospital,"2, GEORGE STREET, OFF ONIPANU POLICE STATION, BESIDE ECOBANK, APATA BUS-STOP, SHOMOLU, LAGOS",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+905,MEDPLUS PHARMACY LIMITED,Pharmacy,"45, Saka Tinubu VI",Lagos,Lagos Island,6.5146557,3.4907375,lga_centroid
+906,MEDPLUS PHARMACY ADENIRAN,Pharmacy,"Adeniran Ogunsanya Shopping Mall, Adeniran Ogunsanya St, Surulere",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+907,MEDPLUS PHARMACY ADMIRALTY WAY,Pharmacy,7 Admiralty road lekki phase 1 Lagos,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+908,MEDPLUS PHARMACY APAPA,Pharmacy,13 Park Lane Apapa Lagos State,Lagos,Apapa,6.4461801,3.3667351,street
+909,MEDPLUS PHARMACY AWOLOWO SHOP,Pharmacy,"Sweet Sensation building, Awolowo road Ikoyi, Lagos State",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+910,MEDPLUS PHARMACY BLENCO,Pharmacy,53 Pump and fell Ado road Ajah Lagos,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+911,MEDPLUS PHARMACY GLOVER MALL,Pharmacy,"Glover Mall, 37 Glover Road, Ikoyi Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+912,MEDPLUS PHARMACY ENTOURAGE MALL,Pharmacy,"Plot 12 Adebayo Doherty street, Road 14 Lekki Phase",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+913,EXPRESS PHARMACY LIMITED,Pharmacy,"17B Bishop Aboyade Cole, Victoria Island",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+914,MEDPLUS PHARMACY IKEJA GRA,Pharmacy,29 Isaac John Road Ikeja (Studio 24 building),Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+915,MEDPLUS PHARMACY IKEJA MALL,Pharmacy,"Ikeja City Mall, Obafemi Awolowo Way, Ikeja",Lagos,Ikeja,6.6153805,3.3569029,street
+916,MEDPLUS PHARMACY KEFFI SHOP,Pharmacy,"31 Keffi Street  off Awolowo road Ikoyi, Lagos State",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+917,MEDPLUS PHARMACY LIDONE SHOP,Pharmacy,"34A Fola Osibo Street Opp Nut About Cake Lekki Phase 1, Lagos State)",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+918,MEDPLUS PHARMACY MEGA SHOP,Pharmacy,"12 Idowu Martins Street VI, Lagos State",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+919,MEDPLUS PHARMACY METRO SHOP,Pharmacy,31 Isaac John Street Metro park Ikeja Lagos State,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+920,MEDPLUS PHARMACY MMA2,Pharmacy,Departure  Hall MMA2 Ikeja Lagos,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+921,MEDPLUS PHARMACY OGUDU,Pharmacy,"45 Ogudu Ojota, GRA Lagos State",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+922,MEDPLUS PHARMACY THE PALMS,Pharmacy,"The Palms Lekki, 1 BIS Way Lekki Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+923,MEDPLUS PHARMACY SANUSI SHOP,Pharmacy,"1463 mall Sanusi Fanfunwa VICTORIA ISLAND, Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+924,MEDPLUS PHARMACY TANTILIZERS VI,Pharmacy,"Tantalizers Building, 35 Ademola Adetokunbo VI, Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+925,MEDPLUS PHARMACY TETRAZZINI SHOP,Pharmacy,"2 Akin Adesola Street VI, Lagos State",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+926,MEDPLUS PHARMACY 1004,Pharmacy,1004 Housing Estate VI Lagos,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+927,MEDPLUS PHARMACY FESTAC,Pharmacy,"TFC Building, 22 road Festac Lagos State",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+928,MEDPLUS PHARMACY SANGOTEDO,Pharmacy,"Novare Mall (Sangotedo)-  CNR of Lekki expressway and Monastery road, Sangotedo",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+929,MEDPLUS PHARMACY AGUNGI,Pharmacy,"11, Agungi Ajiran Road (Shepard's place) Agungi, Lagos.",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+930,TRUECARE MODEL HOSPITAL EPE,Hospital,"19, ADEYEMI APENA STREET, PAPA EPE BEHIND GENERAL HOSPITAL EPE",Lagos,Epe,6.5857286,3.975694,lga_centroid
+931,MEDPLUS PHARMACY ADENIYI JONES,Pharmacy,107 Adeniyi Jones Ikeja Lagos State,Lagos,Ikeja,6.6113711,3.345193,street
+932,MEDPLUS PHARMACY MARYLAND MALL,Pharmacy,"350/360 Ikorodu road Maryland, Lagos.",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+933,MEDPLUS PHARMACY IKEJA GRA,Pharmacy,,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+934,MEDPLUS PHARMACY ATLANTIC MALL,Pharmacy,"No 6, Chevron Drive, Lekki Peninsula, Lagos State",Lagos,Eti-Osa,6.4416223,3.530751,street
+935,MEDPLUS PHARMACY OPEBI SHOP,Pharmacy,52 Opebi Road Ikeja Lagos State,Lagos,Ikeja,6.5846539,3.3653916,street
+936,MEDPLUS PHARMACY OSOLO,Pharmacy,"11 Osolo Way, Ajao Estate, Lagos State",Lagos,Oshodi-Isolo,6.550606,3.3318891,street
+937,MEDPLUS PHARMACY AWOYAYA,Pharmacy,"Mayfair Gardens Mall, Km 35 Lekki - Epe Exp Way, Lekki",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+938,MEDPLUS PHARMACY BUKKA PLAZA,Pharmacy,Plot 2 Admirlaty Way Lekki Phase 1,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+939,MEDPLUS PHARMACY ORIWU STORE,Pharmacy,"5 Oriwu St, Lekki Phase I, Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+940,MEDPLUS PHARMACY ODEKU,Pharmacy,"2 Adeola Odeku St, Victoria Island, Lagos",Lagos,Eti-Osa,6.4294036,3.4092156,street
+941,MEDPLUS PHARMACY FRESHFORTE,Pharmacy,Freshforte Supermarket Plot C5 Block 12 E Admiralty way Lekki Phase 1,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+942,MEDPLUS PHARMACY MMA2 ANNEX,Pharmacy,Booking Lounge MMAII Lagos,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+943,MEDPLUS PHARMACY BERA ESTATE,Pharmacy,20 UBA Road Checron Drive Lekki,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+944,MEDPLUS PHARMACY OGUNLANA DRIVE,Pharmacy,"113, Ogunlana Drive Surulere",Lagos,Surulere,6.5073961,3.3526048,street
+945,MEDPLUS PHARMACY MAGODO,Pharmacy,57 Adekunle Banjo Street off CMD Road,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+946,MEDPLUS PHARMACY GBAGADA,Pharmacy,Plot 310 Gbagada Oworonshoki Expressway (Beside Chicken Republic),Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+947,MEDPLUS PHARMACY MAGODO PHASE II,Pharmacy,"32A Emmanuel Keshi Street, Magodo Phase II Estate",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+948,MEDPLUS PHARMACY LANDMARK MALL,Pharmacy,"Oniru Estate, Landmark Retail Boulevard 3 and, 4 Water Corporation Dr, Victoria Island, Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+949,MEDPLUS PHARMACY SIMBIAT MALL,Pharmacy,"Simbiat Abiola Way,",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+950,MEDPLUS PHARMACY LIGALI AYORINDE,Pharmacy,"52 Ligali Ayorinde St, Victoria Island, Lagos",Lagos,Eti-Osa,6.4320547,3.4409473,street
+951,MEDPLUS PHARMACY ELEGUSHI,Pharmacy,70 Kusenla Road Ikate-Elegushi off Lekki-Ajah Express way,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+952,MEDPLUS PHARMACY PRIME MALL,Pharmacy,"Orchid Road, after Chevron Toll Gate off Lekki-Ajah Express Way",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+953,EXPRESS PHARMACY SURULERE,Pharmacy,"172B, Akerele street, surulere, Lagos",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+954,EXPRESS PHARMACY MUSHIN,Pharmacy,"223, Agege Motor rd, Mushin, Lagos",Lagos,Mushin,6.5442343,3.356428,street
+955,EXPRESS PHARMACY OSHODI,Pharmacy,"8 Suwebatu Ajala St, Orile Oshodi, Lagos",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+956,EXPRESS PHARMACY IKEJA,Pharmacy,"46 Obafemi Awolowo Way, Allen, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+957,EXPRESS PHARMACY IKOSI-KETU,Pharmacy,"2, Jimoh Balogun Street, off C M D Rd, Ikosi Ketu, Lagos",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+958,CARE GIVERS HOSPITAL,Hospital,"Torikoh Link Rd, Opp. Coca-Cola Depot, Badagry",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+959,ADETULA OPTICAL SERVICES,Optical / Ophthalmology,"44/46, SHASHA ROAD, AKOWONJO",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+960,PETROS FOUNDATION HOSPITAL,Hospital,"20 Seinde Calisto Cres, Orile Oshodi",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+961,MAYCENTRAL HEALTHCARE CENTRE,Hospital,"22 St Finbarr's College Rd, Akoka, Yaba",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+962,J.A. LASHMAN HOSPITAL,Hospital,28 Shobowale street off Akilo Road Agege Ogba Lagos State,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+963,AFONJA SPECIALIST EYE CENTRE,Optical / Ophthalmology,"5, Olu Odususi Street, Ologunfe Bus-stop, Ikotun-Ijegun Road,Lagos.",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+964,FORST EYE CLINIC FESTAC,Optical / Ophthalmology,"5th Avenue, U Close., House 1, Festac Town,  Festac",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+965,FORST EYE CLINIC SURULERE,Optical / Ophthalmology,"No. 197 Akerele Street, by Shitta Roundabout, Opposite Central Mosque",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+966,DUNIA HOSPITALS LIMITED,Hospital,"45, OLD OKO-OBA ROAD, AGEGE",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+967,ALALADE MEMORIAL HOSPITAL,Hospital,"67, Oshodi/Abeokuta Expressway, Dopemu",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+968,JUST VISION EYE CENTRE SURULERE,Optical / Ophthalmology,"25, ADENIRAN OGUNSANYA STR SURULERE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+969,ONE HEALTH PHARMACY,Pharmacy,"Block 6, Suite 3, Elegushi Modern Plaza Lekki-Epe Expressway, Lekki",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+970,KILADEJO HOSPITAL AND SPEC. CLINICS,Hospital,"15, PPL ROAD, OPPOSITE POLICE STATION, PPL BUS/STOP, OKOKOMAIKO",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+971,DENTAL AND MAXILLOFACIAL SURGERY,Dentist,"Plot 274, Lanre Awolokun Street, Gbagada Phase 2, Lagos State",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+972,TRUST IN GOD MEDICAL CENTRE,Hospital,"18, Cele Street Off Ariyo Street, Mile 10 Bus Stop OJO Lagos NG, Alaba Rago Rd, Vlks 102101, Ojo",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+973,NEXT GENERATION EYECARE LIMITED,Optical / Ophthalmology,"Iroko Estate, Plot 1, Road A, Igando Rd, Isheri Olofin 300001, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+974,EVER LIFE HOSPITAL,Hospital,"Pako-iyanera bus stop, 3 Peter Edoso St, Ijanikin, Ojo",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+975,KATIS MEDICAL CENTRE,Hospital,"1, Orenuga Street, Off Shamsideen Jayesimi Street, Aga",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+976,Beacon Health Diagnostics Lekki,Diagnostic Centres,"70 Fatai Arobieke Street, Opposite Millenium estate, Lekki Phase 1",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+977,LUSCENT HOSPITAL,Hospital,"Plot 9, Arimi Idogun street, peace estate, Imaletalafia, off lekki/Epe exp, Lagos",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+978,Vital Hope Dental clinic,Dentist,"Suite 107, Adeniyi Jones, Ikeja, Lagos.",Lagos,Ikeja,6.6113711,3.345193,street
+979,VINTAGE HOSPITAL,Hospital,"53, Isuti road, Egan road, Igando, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+980,DEELACS MEDICAL CENTRE,Hospital,"11, Magbon-Obele road, Magbon Bus Stop,",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+981,GOODSEED SPECIALIST CLINIC,Hospital,"42 Lateef Salami St, Ajao Estate, Lagos",Lagos,Oshodi-Isolo,6.5522826,3.3282506,street
+982,Ola-Silver Medicals Apapa,Hospital,"No. 6 Jones Waribi St, Apapa, Lagos",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+983,Ola-Silver Medicals Ago-Palace,Hospital,"1, Prince Valentine Umeh, Greenfield estate, Ago-Palace way",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+984,DENTAL PLUS LIMITED VI,Dentist,"Plot 255 Muri Okunola Street,, Muri Okunola Str, Off Ajose Adeogun St, Victoria Island",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+985,PRINCE AND PRINCESS HOSPITALS APAPA,Hospital,"191,OJO ROAD,LIGALI BUS STOP AJEGUNLE-APAPA",Lagos,Ajeromi-Ifelodun,6.4551345,3.3359655,lga_centroid
+986,PRINCE AND PRINCESS HOSPITALS EGBEDA,Hospital,"Plot 75, 1St Avenue, 12TH Road, Gowon Estate, Egbeda",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+987,MEDCOURT PHARMACY OGUDU,Pharmacy,"76, OGUDU ROAD, OJOTA",Lagos,Kosofe,6.5801488,3.3863233,street
+988,MEDCOURT PHARMACY IPAJA,Pharmacy,,Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+989,MEDCOURT PHARMACY OJODU,Pharmacy,,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+990,SABO CROWN HOSPITAL,Hospital,"No 1. Dr Chinwuba Anameje street, Oniba Dr, Ojo, Lagos",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+991,INSIGHTPLUS HEALTHCARE LIMITED (DIAGNOSTICS CENTRE),Hospital,"48B, Ogudu road, labule bus stop, Ogudu GRA, Lagos",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+992,Osuntuyi Medical Centre Obanikoro,Hospital,"9 Alhaji Salisu St, Obanikoro, Lagos",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+993,EROM HEALTHCARE DIAGNOSTICS,Diagnostic Centres,"1A, Olabode Street, Ajao Estate Isolo",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+994,METRO EYES LIMITED IKOYI,Optical / Ophthalmology,"20 Keffi St, Ikoyi, Lagos",Lagos,Eti-Osa,6.4470632,3.4180106,street
+995,METRO EYES LIMITED GBAGADA,Optical / Ophthalmology,"Iyana-Hospital bustop, 32 Diya St, Gbagada, Lagos",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+996,OXYBELLE EYE CLINIC,Optical / Ophthalmology,"NO 37 ADENIYI JONES AVENUE OFF OBA AKRAN ROAD, IKEJA",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+997,PROCARE VISION EYE CLINIC YABA,Optical / Ophthalmology,"288 Murtala Muhammed Way, Alagomeji-Yaba, Lagos",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+998,PROCARE VISION EYE CLINIC,Optical / Ophthalmology,"229 KIRIKIRI ROAD OLODI APAPA, AJEGUNLE",Lagos,Ajeromi-Ifelodun,6.4551345,3.3359655,lga_centroid
+999,CLEVELAND OPTICAL,Optical / Ophthalmology,NO 8 ADDO ROAD OPPOSITE CHICKEN REPUBLIC AJAH,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1000,BODET MEDICARE AND MATERNITY CENTRE,Hospital,6 ODEWALE STREET OFF KUDIRAT ABIOLA WAY ALAUSA BUS STOP,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1001,LIFE PILLAR HOSPITAL,Hospital,"4, king david Avenue, Ijagemo",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1002,OPELOYERU CLINIC AND HOSPITAL LIMITED,Hospital,"OPELOYERU STREET, ITELE DIGBALOYE, MAYA IKORODU",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1003,DENTAL PLUS SURULERE,Dentist,"41, Eric Manuel crescent, off Bode Thomas St, Surulere",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1004,DENTAL PLUS ANTHONY,Dentist,"2, Deji Odunuga St, Off Adebayo Mokunolu, Anthony Village",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1005,FUNBI MEDICAL CENTRE,Hospital,"10, KOLAWOLE OTUN CLOSE, MOSHALASHI, ALAGBADO",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1006,HEALING FIELD CLINICS,Hospital,"1 AJIBADE-OKE STREET, AJAO ESTATE",Lagos,Oshodi-Isolo,6.5447875,3.3296307,street
+1007,ASIKOLAYE HOSPITAL,Hospital,No 7 Awobajo street Before Dukam Filling station Agbede Olunla Agric Asolo Ikorodu Lagos,Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1008,LADE HOSPITAL,Hospital,"17 OLATUNJI IGE STREET, IKOSI-KETU",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1009,VISIO EYE CARE PLUS LIMITED,Hospital,12 ANIFOWOSHE STREET VICTORIA ISLAND,Lagos,Eti-Osa,6.4329707,3.4151942,street
+1010,LIFESHADE DENTAL CLINIC,Dentist,"3, OSHOLIGBEHIN STREET, BESIDE MOBIL FILLING STATION GRAMMAR SCHOOL, OTA-ONA",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1011,LIFESHADE EYE CLINIC,Optical / Ophthalmology,"3, OSHOLIGBEHIN STREET BESIDE MOBIL FILLING STATION GRAMMAR SCHOOL, OFF AWOLOWO WAY, OTA-ONA",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1012,VETA HOSPITALS LTD,Hospital,"1, VETA CLOSE, ARAROMI BUS STOP, ABEOKUTA EXPRESSWAY, IYANA-IPAJA",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1013,ILOGBO CENTRAL HOSPITAL,Hospital,"175, ILOGBO ROAD, TOPE-ITIRE BUS-STOP, AJANGBADI",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1014,AFRIGLOBAL IKEJA ANNEX,Diagnostic Centres,"71, Mobolaji bank Anthony way, by Olowu Street, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1015,AFRIGLOBAL VICTORIA ISLAND,Diagnostic Centres,"Plot 1192A, Kasumu Ekemode Street, off Saka Tinubu Street, Victoria Island, Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1016,AFRIGLOBAL IKORODU,Diagnostic Centres,"76 Beach Road, Opposite Mobil Filling Station, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1017,EROM EYE CLINIC,Optical / Ophthalmology,"1A OLABODE STREET, OFF INTERNATIONAL AIRPORT ROAD, 7&8 BUS STOP, AJAO ESTATE",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1018,GREAT NEW WORLD HOSPITAL,Hospital,8 BANKOLE STREET ILASAMAJA,Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1019,SKYBRIGHT MEDICAL CENTRE,Hospital,"9 ADEMOLA ONANUGA STREET, ODOFIN STREET, IGBOGBO",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1020,DENTAL DELIGHTS,Dentist,16 Association Avenue Ilupeju Lagos,Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1021,ALL SMILES DENTAL CLINIC,Dentist,7 T.F KUBOYE ROAD,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1022,IVY DENTAL CLINIC,Dentist,"46, Kayode Street, beside Isalu hospital",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1023,MEDRIC VISION LIMITED,Optical / Ophthalmology,"Triangle Mall (Besides Circle Mall) 58, Lekki-Epe Expressway, Osapa London",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1024,MALENS MEDCARE LIMITED,Diagnostic Centres,"52, TOS BENSON ROAD,BESIDE IKORODU LICENSING OFFICE, NEAR LIBRARY BUS STOP",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1025,EMABAL HOSPITAL,Hospital,"51 ILESANMI STREET, OFF ALHAJI MASHA ROAD OFF ADEGOKE STREET, SURULERE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1026,OLASILVER MEDICAL CENTER,Hospital,"6, JONES WARIBI, OFF WILMER CRESCENT",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+1027,mPharma Health Nigeria Ltd,Pharmacy,"27, Acme Road Press House Agidingbi",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1028,CARE LIFE MEDICAL CENTRE,Hospital,"10 care life close off Fatai street Eputu Oribanwa road, Eputu bus stop.",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1029,GOOD SHEPHERD CATHOLIC CHURCH HOSPITAL,Hospital,"Ibadan/salvation street, Irawo, Ikorodu road, Lagos",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1030,TOOTH ANGEL DENTAL CLINIC,Dentist,"14B BOLA SIPEADE STREET, LAKEVIEW PHASE 1 ESTATE, AMUWO ODOFIN",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+1031,HAVEN DENTAL CLINIC,Dentist,"PLOT 9, 02 MALL, HAKEEM DICKSON LINK ROAD OFF ELF BUS STOP, LEKKI PHASE 1,LAGOS,",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1032,HAVEN OPTICALS LIMITED,Optical / Ophthalmology,"PLOT 9, O2 MALL, HAKEEM DICKSON LINK ROAD,OFF ELF BUS-STOP, LEKKI PHASE 1",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1033,RINCE EYE CARE LIMITED,Optical / Ophthalmology,"SUITE 14, FIRST CAPITAL PLAZA; NO. 27 OPEBI ROAD, IKEJA",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1034,Danzel Eye Consult,Optical / Ophthalmology,"Lixcarl Mall, opposite yomade shopping mall, Awoyaya,  lekki-Epe Expressway, Lagos Island.",Lagos,Epe,6.5857286,3.975694,lga_centroid
+1035,Sikeoye Hope Clinic,Hospital,79 KARIMU STREET SURULERE,Lagos,Surulere,6.5089103,3.3595977,street
+1036,PERFECT TRINITY HOSPITAL,Hospital,"13, Taiwo Street, Ilasamaja, Isolo",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1037,Pavik Eye Clinic,Optical / Ophthalmology,"Royal Plaza, 112 Mushin road, Isolo",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1038,TQ BEHAVIORAL HEALTH LTD,Mental Wellbeing,"15, lsaac Aloko Street, lgbo-Efon, Lekki ExpressWay",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1039,SPECSMART EYE CLINIC,Optical / Ophthalmology,"L5-L6 Ikoyi Plaza, 31 Awolowo",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1040,EYE DIAGNOSTICS OPTICAL SERVICES CENTRE LTD IKEJA,Optical / Ophthalmology,"2B, Adeboye Solanke street by First Bank Bus stop off Allen Avenue Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1041,PEAK EYE CARE,Optical / Ophthalmology,"260, LAGOS ROAD, PHARMACY B/STOP OR IDIROKO-OWUTU B/STOP, IKORODU, ADJACENT GOVERNMENT COLLEGE",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1042,MARIE STOPES HOSPITAL SURULERE,Hospital,"105 Itire road  Lawanson, Surulere",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1043,MARIE STOPES HOSPITAL LEKKI,Hospital,"1 Alh. Prince Raufu Ishola Lemmu street, ff Agung-Ajiran road, Agungi",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1044,ZETA DENTAL SERVICES,Dentist,"f 289, BORNO WAY, ALAGOMEJI-YABA, LAGOS",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1045,ARUNA OGUN MEMORIAL SPECIALIST HOSPITAL,Hospital,"2/4 Bamimosu Street, Ebutte",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1046,BREEZE SMILE DENTAL SPECIALIST CLINIC,Dentist,70 C Allen Avenue (Nikky Africannah plaza) Obasa close,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1047,BRENTWOOD MEDICAL CENTRE,Hospital,"54 Shagamu road, Opposite Tipper Garage",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1048,REMEDY MEDICAL CENTRE,Hospital,34 Bariga Road,Lagos,Shomolu,6.5344872,3.385131,street
+1049,SHANU MEDICAL CENTRE LIMITED,Hospital,"8 Dada Apena close, UBA Bus stop",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1050,FAMOUS HOSPITAL,Hospital,OPPOSITE LFTZ TIYE TOWN,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1051,GALILY EYE CLINIC LIMITED,Optical / Ophthalmology,"63, COKER ROAD, BY CAC BUS STOP, COKER-AGUDA, SURULERE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1052,JIBOL MEDICAL CENTRE,Hospital,"119, TOLU ROAD, OLODI, APAPA",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+1053,HOLY TRINITY HOSPITAL,Hospital,"No 2 Fadeyi street obafemi awolowo way, Allen ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1054,EL-DUNAMIS MEDICAL CENTRE,Hospital,"17 King Solomon Street araromi bus stop Akesan -igando, Lasu-Isheri",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1055,MEDIPLUS PREMIERE HOSPITAL,Hospital,8 OGBODU AVENUE BEHIND GALOVITA ODOGOYAN BUS STOP,Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1056,PEAK HEALTH HOSPITAL,Hospital,"101 VICTOR FAGBEMI ROAD, BABA IJESHA ROUND ABOUT, ABORU, IYANA-IPAJA",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1057,ABSOLUTE CARE HOSPITAL,Hospital,"2 musari apena street, off airport road, ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1058,DEAN EYE CARE CLINIC,Optical / Ophthalmology,"16/20 Charity Road Beside Rita’s Event and Suites New Oko-Oba,Abule Egba, Lagos State",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1059,Sparkling Eyes & Optical Services,Optical / Ophthalmology,"35, TOWN PLANNING WAY ILUPEJU, BESIDE SPAR ILUPEJU",Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+1060,ST. PAUL EYE CLINIC,Optical / Ophthalmology,"35, COLE STREET OFF MABO ROAD, OJUELEGBA, SURULERE (SITUATED AT ARRIVE ALIVE DIAGNOSTICS) LAGOS STATE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1061,D-LAWRENCE HOSPITAL,Hospital,"50, IKORODU ROAD, JIBOWU, YABA,LAGOS",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1062,MAGICAL SMILES DENTAL AND MAXILLOFACIAL CENTRE,Dentist,"House 18b, Block R Road 6 Abraham Adesanya housing estate Ajah",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1063,VISION RENEW EYE CLINIC AND OPTICAL SERVICES LTD,Optical / Ophthalmology,"165 OJO-IGBEDE ROAD, ILAJE BUST STOP,AJANGBADI",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1064,HOUSE OF JULIUS HOSPITAL,Hospital,"57 MURTALA MUHAMMED INTERNATIONAL AIRPORT ROAD, AJAO ESTATE, ISOLO",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1065,VISTA EYE CENTRE,Optical / Ophthalmology,"7A IKORODU ROAD, MARYLAND  LAGOS",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1066,FINESSE SPECIALIST DENTAL CLINICS AND SURGERY,Dentist,"Jeffrey Plaza, Lekki-Epe Expressway, Abraham Adesanya Round about, Ajah",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1067,AE-AIMA HOSPITAL LTD,Hospital,"Ibukunoluwa House, Macaulay Bus stop, Igbogbo, Bayeku Road.",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1068,Pharmarun Pharmaceuticals Ltd,Pharmacy,"12 Josie Maria Escrive Street, Ikate",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1069,OLA OKI MEDICAL CENTER,Hospital,KM 33 OLA OKI MEDICAL CENTER OPPOSITE JACKOS FILLING STATION NEAR UMCA BUS STOP BADAGRY,Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1070,EL-ROI EYE CENTRE,Optical / Ophthalmology,20/22 ILUPEJU BYPASS ILUPEJU,Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+1071,VINEYARD HOSPITAL LTD,Hospital,"4, GBEMI OGUNDEYI STREET, IDIMU",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1072,DE-COMFORT HOSPITAL AND MATERNITY HOME,Hospital,"33 SEINDE CAUSTO CRESCENT, BY MARBLE FIELD HOTEL, OSHODI",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1073,PEACEFUL HEALTH HOSPITAL AND MATERNITY HOME,Hospital,"60 off Ijagemo Road, off Shaki Bus stop, Ijegun",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1074,AGO MEDICAL CENTRE,Hospital,"NO 6, OYINOLA CLOSE, AGO, OKOTA",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1075,PALMVILLE MEDICAL CENTRE,Hospital,"10 MULIKAT ONISIWO STREET, IGBO-OLUWO  ESTATE, IKORODU.",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1076,ISUTI MEDICAL CENTRE,Hospital,"16 STEVE IGBASAN STREET OFF ISUTI ROAD, EGAN IGANDO",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1077,ERADOK HOSPITAL,Hospital,"12A FAGBA CRESCENT OFF ACME ROAD, FIRST GATE, AGIDINGBI, IKEJA",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1078,Dunamis Eye Centre,Optical / Ophthalmology,"Suite 7, 1st Floor, Management House (NIM), Plot 22, Idowu Taylor Street, V/I, Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1079,AL-SADIQ MEMORIAL HOSPITAL,Hospital,"21 AYISATU STREET,OFF AGILITI ROAD BEHIND MILE 12 MARKET",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1080,FRAMEL EYE CLINIC,Optical / Ophthalmology,"SUITE 20, ULTIMA SHOPPING PLAZA OPP J CLOSE 21 ROAD FESTAC TOWN LAGOS",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+1081,SAINT ANTHONY HOSPITAL AND MATERNITY,Hospital,33 IGBOLOMU ROAD ISAWO AGRIC IKORODU,Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1082,EAGLE VISION EYECARE CENTRE,Optical / Ophthalmology,"Plot 124, T.F Kuboye street, Alternate route, oniru, Lekki",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1083,IMHENRION HOSPITAL,Hospital,"2, Josade way, Agunfoye Adamo, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1084,EYESTYLE OPTIQUE,Optical / Ophthalmology,SUITE 003 AIRPORT BUSINESS HUB ALONG INTERNATIONAL AIRPORT ROAD,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1085,OUR FRIEND HOSPITAL,Hospital,"10, ADEPITAN STREET OFF HARUNA COLLEGE ROAD, OGBA IFAKO-IJAIYE",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1086,JOEDAN HOSPITAL LIMITED,Hospital,"3 LAGOS BADAGRY EXPRESS WAY, ORILE IGANMU",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1087,FASTIDENT DENTAL CLINIC,Dentist,"SUITE 4, ALL SEASON PLAZA, BESIDE ZENITH BANK, IPAJA- AYOBO ROAD",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1088,BONNE SANTE HOSPITAL,Hospital,12 ALHAJI SULAIMON STREET OPPOSITE OJO CANTONMENT BARRACKS,Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1089,A-HARMONY HOSPITAL,Hospital,NO 4B EKUNDAYO ROAD OPPOSITE HOLY CHILD NURSERY SCHOOL BADAGRY,Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1090,JOSGLA VISION,Optical / Ophthalmology,"IKOTA SHOPPING COMPLEX,H381 RD 3",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1091,SUMMERSTONE SPECIALIST HOSPITAL,Hospital,"45B AUTHORITY AVENUE, OFF IKOTUN-EGBE ROAD, EGBE",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1092,VASTOVERS DRUGS AND ALLIED PRODUCTS LTD,Pharmacy,,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1093,MUCAS HOSPITAL LIMITED,Hospital,"19, OGUN STREET, ADE-ALU, DOPEMU-IYANA-IPAJA",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1094,CLIMAXX HOSPITAL,Hospital,"local government, 27, owu street, off Alhaji lawal, Alagbado",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1095,FARATORI EYE CENTRE,Optical / Ophthalmology,187 IGBOSERE ROAD OPPOAITE HIGH COURT,Lagos,Lagos Island,6.5146557,3.4907375,lga_centroid
+1096,EYE-VIEW VISION CARE EYE CLINIC LTD,Optical / Ophthalmology,"72 PETER AGHA ROAD, OKEAFA ISOLO",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1097,THE BEAVER CLINIC (DENTAL),Dentist,"12B CHRIS EFUNNYEMI ONANUGA , LEKKI PHASE 1",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1098,SALEM VISION EYECARE AND OPTICAL SERVICES,Optical / Ophthalmology,"SUITE B25/26 JOYGOOD MALL, KM27 LEKKI-EPE EXPRESSWAY, SANGOTEDO",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1099,PERISCOPE HOSPITAL,Hospital,"14 OKE STREET OFF LASU IGANDO ROAD, ISHERI OLOFIN",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1100,HAVILAH EYE CARE,Optical / Ophthalmology,"33 ISOLO WAY, OFF INTERNATIONAL WAY, AJAO ESTATE, LAGOS",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1101,TBS DENTAL CLINIC,Dentist,"SHOP 6, TBS SHOPPING COMPLEX, EAST PAVILLION , OBALENDE , LAGOS ISLAND.",Lagos,Lagos Island,6.5146557,3.4907375,lga_centroid
+1102,CLEARSPRINGS OPTICALS LIMITED,Optical / Ophthalmology,"H19 Road 3, Ikota Shopping complex, VGC Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1103,UNION DIAGNOSTICS AND CLINICAL SERVICES PLC,Diagnostic Centres,"5 ELETU OGABI STREET OF ADEOLA ODEKU STREET, VICTORIA ISLAND",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1104,GT DENTAL SPECIALIST LTD,Dentist,"42 ASSOCIATION AVENUE, ILUPEJU BY OBANIKORO BUS STOP, LAGOS STATE",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1105,CUTE HEALTH CARE SERVICES LIMITED,Hospital,"190, IRE ROAD, IRE 1, AGUNFOYE, IGBGBO, IKORODU",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1106,EL SHADDAI MEDICALS AND LABORATORIES LIMITED,Hospital,"LASU ROAD, KM 4, IYANA SCHOOL BUS STOP, IBA, LAGOS",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1107,BEST FRIEND B-F SPECIALIST HOSPITAL,Hospital,"25,WOLE MADARIOLA STREET ,OFF ENITAN STREET, AGUDA,SURULERE,LAGOS",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1108,OAKBEND EYE CLINIC,Optical / Ophthalmology,"SUITE 21 TAFAWA BALEWA SQUARE, RACE COURSE, LAGOS ISLAND",Lagos,Lagos Island,6.5146557,3.4907375,lga_centroid
+1109,FIRST CONSULTANT DENTAL CLINIC,Dentist,"20/22 ILUPEJU BYE-PASS, ILUPEJU, LAGOS",Lagos,Mushin,6.5443693,3.3567066,street
+1110,AYODEJI MEDICAL CENTRE,Hospital,"22 DIPO ABE STREET, OJODU, LAGOS",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1111,DFO MEDICAL CLINIC,Hospital,"1 BANJI ADEWOLE LANE TABADE PHARMACY BUILDING, PAKO BUS STOP, AKOKA ROAD, YABA",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1112,GRATITUDE MISSION HOSPITAL,Hospital,"120 AJAGUN KUSIMI STREET, ELUTE BUS STOP, OFF IJAGEMO ROAD, IJEGUN",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1113,HAPPY FAMILY HOSPITAL,Mental Wellbeing,"11, Zainab Crescent, Medina Estate, Gbagada, Lagos",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1114,BEACON HEALTH DIAGNOSTICS SANGOTEDO,Diagnostic Centres,"GM MALL, OPPOSITE JEM ROYAL SCHOOL, SANGOTEDO",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1115,R-JOLAD HOSPITAL AGEGE(SALEM HOUSE),Hospital,"PLOT 23/24 OMOTOYE ESTATE ROAD, OFF IPAJA MULERO BUS STOP, ORILE -AGEGE",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1116,NOVA DENT DENTAL CLINIC,Dentist,"UNIT 2 NO 36 LANDBRIDGE AVENUE, BEHIND PALMS SHOPPING MALL,ONIRU ESTATE",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1117,ACUVIEW NIGERIA LIMITED,Optical / Ophthalmology,"43 (NURSES HOUSE) CHURCHGATE STREET, OFF ADEOLA HOPEWELL VICTORIA ISLAND, LAGOS STATE",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1118,BIODEX MEDICAL CENTRE,Hospital,"OCEANDRIVE BESIDES ORIMEDU POLICE STATION, OPP YOUNGEST PETROLEUM, ORIMEDU TOWN, ELEKO ROAD IBEJU-LEKKI, LAGOS STATE",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1119,DALET HOSPITAL,Hospital,"SUNVIEW ESTATE OPPOSITE CROWN ESTATE, SANGOTEDO",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1120,SIMPLY MEDS PHARMACY,Pharmacy,"46 ISAAC JOHN STREET, FADEYI, LAGOS",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1121,PERO PHARMACLINICALS LIMITED,Pharmacy,"83 OGBA ROAD, AGEGE",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1122,ADEBAYO LIVING TOWER HOSPITAL,Hospital,"NO 8, ADEBAYO OJAJUNI STREET, OFF KEMUYE BUS-STOP, IMEKE-BADAGRY, LAGOS STATE",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1123,TOLU HOSPITAL,Hospital,"71 AYO ALABI STREET, OKE-IRA, OGBA,IKEJA, LAGOS STATE",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1124,"PLATINUM DENTAL SURGERY, LAGOS ISLAND",Dentist,"183A, Bamgboshe Street, Lagos Island",Lagos,Lagos Island,6.4524532,3.3949394,street
+1125,PEROFAK EYE CLINIC LTD,Optical / Ophthalmology,"NO 319 RABIU BABATUNDE TINUBU ROAD, AMUWO-ODOFIN, LAGOS",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+1126,VISIONCRAFT EYE CLINIC LTD,Optical / Ophthalmology,"4A ADEOLA ODEKU STREET, BEHIND THE PLACE RESTAURANT",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1127,RENAY DENTALS CLINIC OGUDU,Dentist,"NO 52 OGUDU RD, DIRECTLY OPPOSITE LAWMA, OGUDU GRA LAGOS",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1128,DRUG - IT SOLUTIONS LIMITED,Pharmacy,"SKYRACE PLAZA, 1, ILESHOMI STREET, SHOGUNLE, LAGOS",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1129,SLEEK VISION LIMITED,Optical / Ophthalmology,10 OWEH STREET FADEYI LAGOS,Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1130,POISE EYECARE,Optical / Ophthalmology,"Landmark- Jessy's hair world, 3b Emma Abimbola Cole, Lekki Phase 1, Lagos",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1131,DEE GOODNEWS HOSPITAL,Hospital,"Living Stone Estate, Epelemeje Community, Ibeju-Lekki Lagos",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1132,LIFE BUILDERS HOSPITAL,Hospital,"42 Lamina Ganiyu Street, Alakuko Lagos-State",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1133,MEDISERVICES COMMUNITY HOSPITAL,Hospital,8 ADEYERI CLOSE OPEBI IKEJA `,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1134,GBAGADA GENERAL HOSPITAL,Hospital,"1 Hospital Road Gbagada, Lagos",Lagos,Kosofe,6.551492,3.3891667,street
+1135,OLIVIA MEDICAL DIAGNOSTIC CENTRE,Diagnostic Centres,4/6 Yaya Abatan road,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1136,SENTINEL HOSPITAL ISOLO,Hospital,1 Benson Akinyele street Oke-Afa,Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1137,DAYSPRING SPECIALIST HOSPITAL IKOTUN,Hospital,"1 Popola Oladunni Street, off Isijola, Ikotun Lagos state",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1138,FIRST U TURN HOSPITAL,Hospital,"2 Risikat Majaro street, off Lagos- Abeokuta Express-way U-Turn Bus-stop Abule Egba",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1139,SHARYOR MEDICAL CENTRE,Hospital,8 Olusegun Badejo Street Bada Ayobo Lagos-state,Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1140,HIS STRIPES SPECIALIST HOSPITAL,Hospital,"19 SAVAGE STREET, ORILE IGANMU, SURULERE, LAGOS-STATE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1141,DORCAS HOSPITAL NIGERIA LIMITED LAGOS,Hospital,"4 Adeola Adewole street, Lasu Isheri Expressway, Akesan, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1142,RXPRESS DRUG PHARMA,Pharmacy,"29 ADELEKE ODUNUGA STREET, HARMONY ESTATE, KARAOLE ESTATE, OFF COLLEGE ROAD, OGBA",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1143,ROPERB DENTAL CLINIC LEKKI,Hospital,"Opposite Value city suppermarket Orchid road, ELeganza Bus-stop Lekki",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1144,SANTOS MEDICAL CENTRE,Hospital,"3 Oyemide street Santos Layout, Akowonjo roundabout, Alimosho Lagos-state",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1145,CLASSY VISION OPTICAL ALAPERE,Optical / Ophthalmology,"18 Oluwakemi street, Alapere (near Tantalizers) Alapere roundabout",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1146,IFAKO HOSPITAL,Hospital,"65 Oyemekun street, off college road, Ogba Ifako-Ijiaye",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1147,UDEN CARE PHARMACY IBEJU LEKKI,Pharmacy,NO 2 OLORUNTEGBE WAY AIYETEJU TOWN IBEJU-LEKKI,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1148,3D RADIANCE PHARMACY AND STORES LIMITED,Pharmacy,"LATEEF DOSUMU STREET, BY YETUNDE BROWN GATE, IFAKO GBAGADA",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1149,3D RADIANCE PHARMACY AND STORES SAWMILL GBAGADA,Pharmacy,8 MOSHOLASHI STREET OPPOSITE IFAKO POLICE STATION SAWMILL GBAGADA,Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1150,3D RADIANCE PHARMACY AND STORES OGUDU,Pharmacy,"SHOP 47 POWA SHOPS OGUDU ORI OKE POLICE BARRACKS, OGUDU",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1151,DASOCHRIS HOSPITAL IKORODU,Hospital,"3rd Avenue, Poboyejo estate, behind Hosana chapel off Odo-Nla  road, Ikorodu, Lagos",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1152,EROM EYE CLINIC,Optical / Ophthalmology,14 Safuatu street Abule-Okuta Gbagda,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1153,CHARD PHARMACEUTICAL LTD,Pharmacy,NO 9 HUGHES AVENUE,Lagos,Lagos Mainland,6.4997508,3.3777951,street
+1154,CHARD PHARMACEUTICAL MARYLAND,Pharmacy,NO 11 ADEBOWALE STREET,Lagos,Kosofe,6.6165069,3.3726296,street
+1155,CHARD PHARMACEUTICAL IJU SHAGA,Pharmacy,,Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1156,SILOAN MEDICAL CENTER,Hospital,3 Mohammed Akije street Ejigbo,Lagos,Ejigbo,6.5494509,3.293436,lga_centroid
+1157,Drugstoreng Healthcare Nig Ltd,Pharmacy,"4/6 Itokin road, Sabo, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1158,MOJOL HOSPITAL,Hospital,"20B Church Street, Bameke-Shasha, Lagos State.",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1159,Beacon Health Diagnostics Ikeja,Diagnostic Centres,"82A, Adeniyi Jones Avenue Ikeja, Lagos",Lagos,Ikeja,6.6113711,3.345193,street
+1160,KAMCON EYECARE,Optical / Ophthalmology,2 Adewunmi Adebimpe Drive Lekki Phase 1,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1161,Comfort Specialist Hospital,Hospital,"33, Sehinde Callisto Street, L.S.D.P.C, Layout via Oshodi-Apapa Expressway, Oshodi, Lagos.",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1162,SMARTBAY DENTAL CLNIC,Dentist,76 TOS BENSON ROAD (BEACH ROAD EBUTE OPPOSITE MOBILE FILLING STATION GENERAL HOSPITAL ROAD IKORODU,Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1163,IRE-ANU HOSPITALS,Hospital,120 LAGOS ROAD HARUNA IKORODU,Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1164,DRUGS AND MEDICAMENTS NIGERIA LIMITED,Pharmacy,"3, MBA STREET OFF TAFAWA BALEWA CRESCENT OFF ADENIRAN OGUSANYA, SURULERE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1165,GBAGADA GENERAL HOSPITAL DENTAL,Dentist,"1A Hospital Road Gbagada, Lagos",Lagos,Kosofe,6.551492,3.3891667,street
+1166,DRUGS AND MEDICAMENTS PHARMACY(LAGOS(AKESAN BRANCH),Pharmacy,"Grocery Bazaar Plaza, KM 13 Lasu-Isheri Road, Akesan, Lagos State",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1167,DRUGS AND MEDICAMENTS PHARMACY(LAGOS(AKESAN BRANCH),Pharmacy,"Grocery Bazaar Plaza, KM 13 Lasu-Isheri Road, Akesan, Lagos State",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1168,DRUGS AND MEDICAMENTS PHARMACYLAGOS(EJIGBO BRANCH),Pharmacy,"Grocery Bazaar Plaza, #100 Ejigbo-Egbe Road, Ejigbo, Lagos State",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1169,DRUGS AND MEDICAMENTS PHARMACYLAGOS(IDIMU BRANCH),Pharmacy,"Grocery Baz215/217,Idimu-Ikotun Road, Idimu,Lagosaar Plaza, KM 13 Lasu-Isheri Road, Akesan, Lagos State",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1170,ExC Pharmaceuticals Ltd,Pharmacy,6b Francis Ojei Close Chevron alternative Lekki phase 3 Lagos,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1171,ExC Pharmaceuticals OPIC,Pharmacy,7 channels TV Avenue Opic Isheri estate community,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1172,EXC Pharmacy Obanikoro,Pharmacy,", 250 Ikorodu road, Beside Awoof, Obanikoro Lagos",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1173,EXC PHARMACY OPIC 2,Pharmacy,", Opposite Riverside School, Channel TV  Road, OPIC Estate Community, Isheri-Oke, Ogun",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1174,68 NIGERIAN  ARMY REFERENCE HOSPITAL,Hospital,"10 Hussey Street, Jibowu, Yaba, Lagos",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1175,JRAPHA HOSPITAL AJAH,Hospital,40 Addo road Langbasa road Owode Ajah,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1176,SOUTHWEST MEDICALS ILUPEJU,Hospital,"51, Shyllon Street, Ilupeju, Palmgrove, Lagos.",Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+1177,CHERRY HEALTH CLINIC OKOTA (PHYSIOTHERAPY AND ORTHEOPEDIC)CLINIC,Physiotherapist,"82, OKOTA ROAD, OPPOSITE CHEMIST BUS-STOP, LAGOS.",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1178,GENERAL HOSPITAL IFAKO IJAIYE,Hospital,"14 COLLEGE ROAD,IFAKO IJAIYE LAGOS STATE",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1179,HERO MEDICAL CENTRE ORILE,Hospital,"8 IGUNNU STREET BY OJA BUS-STOP ORILE IGANMU, LAGOS-STATE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1180,CHAMY EYE CLINIC & OPTICAL SERVICES,Optical / Ophthalmology,"BIN IDIRIS PLAZA 214, IPAJA ROAD, AKINLEYE BUS-STOP, IPAJA",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1181,IHE DOCTORS CLINIC AND MATERNITY,Hospital,"7a, Egunjobi Street, Akowonjo, Shasha, Lagos State.",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1182,ADVANTAGE HEALTH AFRICA,Pharmacy,"3 Birrel Avenue, Sabo Yaba",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1183,Mercy Stripes Specialist Hospital,Hospital,"30 Philip Taiwo Street, Coker Estate Orisunbare Road Shasha Alimosho Local Government Area, Lagos 100272",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1184,LAGOS STATE UNIVERSITY TEACHING HOSPITAL (LASUTH),Hospital,"1-5 OBA AKINJOBI WAY, GRA IKEJA",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1185,RAHEEM MEMORIAL HOSPITAL,Hospital,"19, ALHAJI BASHORUN STREET, OFF NORMAN WILLIAMS STREET, KEFFI BUS-STOP, AWOLOWO ROAD, IKOYI, LAGOS",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1186,EBUNOLUWA HOSPITAL IKORODU,Hospital,11 Gbasemo street Aga Ikorodu,Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1187,FINEVIEW SPECIALIST HOSPITAL ALAPERE,Hospital,57 DEMURIN ROAD OFF ELEBIJU BUS-STOP,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1188,TORIAL HOSPITAL LIMITED,Hospital,"5, OLD BADAGRY (POTA- OLOGBO) OPPOSITE MAMA J SPOT,ISAMOLE, LAGOS.",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1189,SAMDAV EYE CLINIC AND OPTICAL SERVICES,Optical / Ophthalmology,"24, AKWONJO ROAD , EGBEDA BUSSTOP, LAGOS. NEAR LOTUS BANK.",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1190,Mary The Queen Hospital,Hospital,"29, Babalola Street, Off Fakoya, Akowonjo, Egbeda, Lagos Nigeria",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1191,Summit Hospital And Maternity Home,Hospital,"34 Oluwatoyin St, Ore-meta bus-stop, Shasha,  Egbeda, Lagos 102213, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1192,MERCYGATE MEDICAL CENTRE LIMITED,Hospital,"24 Ogunlana St, Egbeda, Lagos 102213, Lagos",Lagos,Alimosho,6.598672,3.2930225,street
+1193,SILVER CREST MEDICAL HOSPITAL IKORODU,Hospital,"187, ISAWO ROAD, OWO OSENI BUS STOP, AGRIC, IKORODU, LAGOS",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1194,ALIMOSHO GENERAL HOSPITAL,Hospital,"lasu/isheri road, igando Lagos",Lagos,Alimosho,6.5508519,3.2399545,street
+1195,The Ambulance Company,Hospital,no 42 oduduwa crescent ikeja gra,Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1196,AMANADEL DENTAL CLINIC AMUWO ODOFIN,Dentist,"LILY ESTATE, PLOT 7A, AUSBETH AJAJU, AMUWO ODOFIN LAGOS",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+1197,AMANADEL DENTAL CLINIC EJIGBO,Dentist,"64, AILEGUN ROAD, OPPOSITE NEW ROMEO & JULIET",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1198,WELLPATH PHYSIOTHERAPY IKOYI,Physiotherapist,"69, RAYMOND NJOKU STREET, OFF AWOLOWO ROAD, IKOYI, LAGOS",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1199,WELLPATH PHYSIOTHERAPY LEKKI,Physiotherapist,"12, DUPE OGUNTADE CRESCENT, ORILE ILASAN, LEKKI-EPE EXPRESSWAY, LEKKI, LAGOS",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1200,Federal College of Fisheries and Marine Technology (FCFMT) Medical Centre,Hospital,"2 Wilmot Point Rd, off Ahmadu Bello way Victoria Island, Lagos.",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1201,LAGOS ISLAND MATERNITY HOSPITAL,Hospital,"10 CAMPBELL STREET, LAGOS ISLAND",Lagos,Lagos Island,6.448823,3.3975833,street
+1202,YORLAD EYE CARE,Optical / Ophthalmology,"AXIOM Plaza, 279, Old Abeokuta Road, Tabon-Tabon, Agege Road, Lagos",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1203,PREMIUM VISION EYE-CLINIC,Optical / Ophthalmology,"Opa Plaza, no 12, Dream Africana Ways, Orchid Road, Lekki Phase 2, Lagos Sytate.",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1204,VISION-PLANET EYE CLINIC,Optical / Ophthalmology,"2A MATTHEW STREET, OFF OJUELEGBA-YABA ROAD, SURULERE, LAGOS",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1205,WIND OF GRACE HOSPITAL & MATERNITY AGO PALACE,Hospital,"5, Folarin Fatusi Street, Ago Palace Way, Okota",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1206,FEDERAL MEDICAL CENTRE EBUTE-METTA,Hospital,"Railway Compound, Pmb 1097, Ebute-metta, Lagos",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1207,Blossom Hospital and Maternity,Hospital,"8, Martins Str, Igboelerin,Iba LCDA,Ojo, Lagos",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1208,Rev. Fr John Burke Memorial Hospital & Maternity,Hospital,"Inside st. Ferdinard Catholic Church, Boy's Town, Ipaja, Lagos.",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1209,REM-YEMS HOSPITAL LTD,Hospital,"7 FATUMBI STR, OFF NURENI YUSUF ROAD ALAGBADO",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1210,EVANGEL HOSPITAL,Hospital,"16 ADEAGA STREET, AWORI BUS STOP, ABULE EGBA, LAGOS",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1211,LANI VISION EYE CLINIC,Optical / Ophthalmology,WESTBROOK MALL LEKKI-IKATE ROAD CHISCO BUS STOP LAGOS STATE,Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1212,BERVLY DENTAL CLINIC,Dentist,"5A CHIEF COLLINS,  UCHIDIUNO STREET, LEKKI PHASE 1, ETI OSA LGA, LAGOS STATE",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1213,JERICHO HOSPITAL OSHODI,Hospital,"37,Ayodele street Mafoluku Oshodi Lagos State",Lagos,Oshodi-Isolo,6.560543,3.3288375,street
+1214,AJEROMI GENERAL HOSPITAL AJEGUNLE,Hospital,"6, CARDOSO STREET, AWODI -GRA AJEGUNLE",Lagos,Ajeromi-Ifelodun,6.4551345,3.3359655,lga_centroid
+1215,GOD'S FAVOURITE HOSPITAL,Hospital,"1, Hospital Road, MTN Bus-stop, Araromi Ale, Along Badagry Expressway, Lagos.",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1216,ST. MONICA'S HOSPITAL AND MATERNITY CARE,Hospital,"3,TOLANIKAWO AKANBI CRESCENT,ONIKANGA AYOBO",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1217,ORANGE HEALTH MEDICAL CENTRE APAPA,Hospital,"127,Idewu Street, Wilmer B/stop Olodi Apapa",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+1218,LIGHT SHADE HOSPITAL,Hospital,12 TIAMIYU STREET AYOBO,Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1219,STILL WATER HOSPITAL,Hospital,"1 David Kolawole street, off Abule Egba Road Lagos State",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1220,AYO AGAPE MEDICAL CENTRE,Hospital,"16,Ogunbiyi Ilo Street Olude B/Stop Ipaja",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1221,CAREWAY HOSPITAL AND MATERNITY,Hospital,"14,Orelope Street,Egbeda,Lagos",Lagos,Alimosho,6.5922309,3.2911942,street
+1222,BIO-BATAM HOSPITAL,Hospital,"53, Tijani, Street, Iyana Ipaja",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1223,BISAM HOSPITAL,Hospital,"612,LAGOS ABEOKUTA EXPRESSWAY,IJAYE",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1224,TWENTY-TWENTY EYE CENTRE,Optical / Ophthalmology,"41B, Ladoke Akintola, GRA Ikeja, Lagos",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1225,IBI'S DENTAL CLINIC,Dentist,"75, Karimu Laka street Egbeda lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1226,GENESIS OPTICAL,Optical / Ophthalmology,"KM46,LEKKI EPE EXPRESS WAY,ALFA B/STOP SANGOTEDO AJAH",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1227,HEALING VIRTUES HOSPITAL,Hospital,21 ODUBAKIN STREET BARUWA,Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1228,CHION FAMILY MEDICAL CENTRE,Hospital,"9,OKI Lane Mende Maryland",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1229,PAULATE HOSPITAL,Hospital,23 PEAK THOMAS STR ALAGBADO,Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1230,PHIDEL HOSPITAL,Hospital,"5,Kupolati Goke STREET,MAJEKODUNMI, BASHORUN,SANGOTEDO,ETI-OSA,LEKKI,LAGOS",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1231,TRINITY ROCK HOSPITAL & MATERNITY,Hospital,"6,Trinity Drive Way, Igboelerin Road Ojo",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1232,BIOCLINIX DIAGNOSTICS CARE LIMITED,Diagnostic Centres,"WHITE HOUSE, 58 MOSHALASHI STREET,",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1233,ANDROMEDA HOSPITAL LIMITED,Hospital,"4b, Babatunde Oki Street, Off Town Planning Way, Ilupeju, Lagos",Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+1234,O-DRUGSTORE LIMITED,Pharmacy,20 Marina Road Lagos Island,Lagos,Lagos Island,6.454831,3.3814512,street
+1235,DAVESTAR HOSPITAL LIMITED,Hospital,"1 ADEWUMI STREET,WHITE HOUSE B/STOP OFF IJEGUN ROAD ISHERI OSUN",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1236,NEW MERIT HOSPITAL LTD,Hospital,"23, OLADOJE STREET GENGETO B/STOP, OKO OBA AGEGE",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1237,OLADAPO MEDICAL CENTRE,Hospital,"1,Omitoro B/S, Beside First Bank Along Ijede Road, Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1238,HEALA TECH (TELEMEDICINE),Hospital,"25D, COOPER ROAD, IKOYI",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1239,LIVING HEART SPECIALIST HOSPITAL,Hospital,"KM 21,LEKKI-EPE EXPRESSWAY,DAFFODIL GARDEN ESTATE,BESIDE SALVATION MINISTRIES, CHEVRON TOLL-GATE, ELEGANZA, LEKKI",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1240,LIFECARE HEALTH & WELLNESS CENTRE KETU,Diagnostic Centres,"4, Owode Oyelaja Street, Tipper Garage Bus Stop, Ketu, Lagos",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1241,LIFECARE HEALTH & WELLNESS CENTRE IKORODU,Diagnostic Centres,,Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1242,ECHOES OF GRACE EYE CLINIC LTD,Optical / Ophthalmology,"77 New Ipaja Road,Alimosho bus stop. OFF Mojasola Street beside CCC Wonderland Church or beside Prestige supermarket",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1243,SUCCEXCEL EYE CLINIC AND OPTICAL SERVICE LTD,Optical / Ophthalmology,"Phase1, Behind BRT BUS STOP, IGANDO, LAGOS STATE",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1244,OLUFUNBI MEMORIAL HOSPITAL LTD,Hospital,"9/11, Adenowo Mobadeje Street, Off Ebute-Igbogbo Rd, Valley view Estate, Ikorodu, Lagos State",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1245,LADILAK MEDICAL CENTRE,Hospital,"53,Igi Olugbin Street,Ladi lak Bariga,Somolu,Lagos",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1246,NEXT CHOICE GYM & FITNESS CENTER,Gym/Fitness Centres,"57, AKINYEMI  IBIRONKE, OFF AIT ALAGBADO, LAGOS",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1247,Divine Grace Healing Stripes Hospital Oshodi,Hospital,"3, Shobogun Rofa Street, Mafoluku, Oshodi",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1248,SANTA MARIA HOSPITAL,Hospital,"8,Santa Maria Street Off Isuti Road Egan, Lagos State",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1249,ADEBAYO LIVING TOWER HOSPITAL (DENTAL),Dentist,"NO 8, ADEBAYO OJAJUNI STREET, OFF KEMUYE BUS-STOP, IMEKE-BADAGRY, LAGOS STATE",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1250,ODERA HOSPITAL AND MATERNITY APAPA,Hospital,"17 Salawu Street, off Idewu Street ,Wilmer Bus-stop Olodi -apapa Lagos",Lagos,Ajeromi-Ifelodun,6.4551345,3.3359655,lga_centroid
+1251,MAEDONAT SAFECARE HOSPITAL,Hospital,NO 10 BUSARI CRESCENT OFF MICON BUS STOP AKOWONJO ROAD EGBEDA,Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1252,HEALING OAK HOSPITAL,Hospital,"65, Dada Street Ifako-Agege, Lagos",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1253,REDEEMED MEDICAL CENTRE OKOKOMAIKO,Hospital,Elias Close OFF White House Bus Stop Okokomaiko,Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1254,OCTOSOFT TECHNOLOGIES LTD(TELEMEDICINE),Hospital,"4th Floor, Sum House, 350 Borno Way, Yaba, Lagos",Lagos,Lagos Mainland,6.4932779,3.3883546,lga_centroid
+1255,MUSHIN GENERAL HOSPITAL,Hospital,"No. 48, Oliyide Street, Mushin, Lagos State",Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+1256,Q-HEALTH LABORATORY AND DIAGNOSTICS ALAGBADO,Diagnostic Centres,"90, NURENI YUSUF DRIVE OPPOSITE CCC IMOLE AYO CATHEDRAL OLOKODE BUS STOP ALAGBADO",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1257,NENE DENTAL CLINIC IKEJA,Dentist,26 ALLEN AVENUE IKEJA,Lagos,Ikeja,6.5988227,3.3537071,street
+1258,KINGTRUST MEDICAL CENTER,Hospital,"105 OGUNLANA DRIVE, SURULERE, LAGOS STATE",Lagos,Surulere,6.5074105,3.352528,street
+1259,UNITA HOSPITAL,Hospital,"63,Oduduwa Street Off, Governor's By College B/S Ikotun Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1260,FLOO2FITNESS,Gym/Fitness Centres,"45 Owolade Avenue,Owode Onirin Irawo Bus Stop Ikorodu Rd Lagos",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1261,LONGLIFE HOSPITAL OSHODI,Hospital,"22Owoseni Street Oshodi,Lagos",Lagos,Oshodi-Isolo,6.5398494,3.312384,lga_centroid
+1262,CLASSY VISION OPTICAL AKOKA,Optical / Ophthalmology,,Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1263,FIRST CROSS HOSPITAL,Hospital,"2, OSHOFISAN STREET, OFF KAROUNWI BUS STOP, ITIRE, SURULERE, LAGOS STATE",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1264,SERIKI ABIMBOLA MEMORIAL HOSPITAL,Hospital,"1,Seriki Abimbola Street Badagry",Lagos,Badagry,6.4393223,2.9060324,lga_centroid
+1265,GREEN FOUNTAIN DENTAL CLINIC,Dentist,"19,Oyekan Road Off Akerele, Surulere, Lagos State",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1266,VISION PRIDE EYE CARE,Optical / Ophthalmology,"Suite 2, Ground Floor, Starlink Globa House 8/10 Salamotu Eniola Street, Ilasamaja, Lagos",Lagos,Mushin,6.5247655,3.3516348,lga_centroid
+1267,DORO EYE CLINIC,Optical / Ophthalmology,5th Avenue 52 Road Junction Gowon Estate Egbeda,Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1268,FIDEI EYE CENTRE LTD,Optical / Ophthalmology,"Plot 30A Olademeji Alo Street, Off Freedom Way, Lekki Phase",Lagos,Eti Osa,6.4592426,3.532073,lga_centroid
+1269,EDMAC MEDICAL CENTRE OSHODI,Hospital,"31, AYODELE STREET, MAFOLUKU-OSHODI, LAGOS",Lagos,Oshodi-Isolo,6.560543,3.3288375,street
+1270,AKOMA HEALTH,Mental Wellbeing,VIRTUAL - AKOMAHEALTH.IO,Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1271,Paz Diagnostics,Diagnostic Centres,"75, Tos Benson Road, Beside Malok Filling Station Ebute Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1272,GRACEVID BRACES & DENTAL SERVICES,Dentist,"16/18 Ogunusi Road,Akiode B/Stop, OppositeJustrite mall,Ojodu-Berger",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1273,SASCO HOSPITAL LIFE FIRST APAPA,Hospital,"6, AKINYO LANE, OPPOSITE SO – SAID CHARITY HOME, OFF MECHANIC BUS – STOP, AWODIORA – OLODI APAPA, LAGOS",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+1274,ONYEM B HOSPITAL,Hospital,"16,,Oba daudu Street,Opposite Ojo Local, Goverment, Ojo Lagos",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1275,ORALFIX DENTAL CLINIC,Dentist,"CEDAR MALL,ADEWUNMI ADEBIMPE DRIVE LEKKI PHASE1 LAGOS",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1276,IVANA EYE CARE,Optical / Ophthalmology,"189,IKOTUN IGANDO RD,BY OLOWO -INA (HAND OF FIRE) IGANDO,ALIMOSHO LAGOS",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1277,CLINIX HEALTHCARE IKORODU,Diagnostic Centres,"132, Lagos road, Haruna Bus stop, Ikorodu, Lagos Office",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1278,CLINIX HEALTHCARE AJAH/VGC,Diagnostic Centres,"Landmark Building, KM.24, Lekki-Epe express Way,Berger Bus Stop, Ajah Lagos Office",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1279,CLINIX HEALTHCARE OKE-ODO,Diagnostic Centres,"Plot 413 Lagos Expressway, Ile-Epo Bus stop, beside Petrocam fuel station, Oke-Odo Office",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1280,CLINIX HEALTHCARE SANGO OTA,Diagnostic Centres,"Mariam Plaza Idiroko Road, Beside Domino Pizza/MRS filling Station Sango Ota Ogun state Office",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1281,CLINIX HEALTHCARE SATELITE,Diagnostic Centres,"31, Ayinke Timson Drive, Opposite Golden Tree Hotel Satellite Office",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+1282,CLINIX HEALTHCARE ODAN,Diagnostic Centres,"216 Broad St, Lagos Island, Lagos 102273, Lagos Office",Lagos,Lagos Island,6.5146557,3.4907375,lga_centroid
+1283,CLINIX HEALTHCARE AJEGUNLE/APAPA,Diagnostic Centres,"26, Seven Up Bus Stop, Ojo Road, Ajegunle Office",Lagos,Apapa,6.445187,3.3683732,lga_centroid
+1284,BLUE SHORE HOSPITAL LIMITED,Hospital,"11,Remibol Estate,off Ogunewu Close,Off Paradise",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1285,Credible Eye Center Ojodu Berger,Optical / Ophthalmology,NULL DELISTED,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1286,KETECH EYE CLINIC AND OPHTHALMICS NIG. LTD,Optical / Ophthalmology,"66/68IDIMU ROAD,ORELOPE BUS/STOP EGBEDA LAGOS",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1287,SAN-SILVA SPECIALIST HOSPITAL,Hospital,"7 UDU URONG STREET OJOKORO VILLAGE OFF FULARUJA, ANU AGRIC IKORODU LAGOS STATE",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1288,ST CLAVER HOSPITAL LIMITED,Hospital,NO 1 SALAMI OLONADE STREET ISHERI MAGODO,Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1289,GOLDY’S SMILES DENTAL CLINIC LTD,Dentist,"93 Old Ipaja Rd, opposite Mobil filling station, Agege, Okekoto,  Lagos",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1290,ICONIC CARE HOSPITAL,Hospital,"75,Isuti Road,Opposite Queen Maris College Bus Stop,Egan Igando Lagos",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1291,JEWEL DENTAL CLINIC LTD,Dentist,"3, LASU-ISHERI ROAD, BEHIND BRT IGANDO",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1292,ST THOMAS'S HOSPITAL,Hospital,"17,Awoni-MURPHY STREET,OFF COLLEGE ROAD OGBA IFAKO-IJAIYE",Lagos,Ifako-Ijaye,6.6604933,3.3214708,lga_centroid
+1293,MOUNT PARAN HOSPITAL EPE,Hospital,"NO6,IDOWU APETE STREET,OFF PELEYEJU STREET,URAKA,EPE",Lagos,Epe,6.5857286,3.975694,lga_centroid
+1294,ALASCO HOSPITAL,Hospital,"48,IJEBU ODE ROAD ODO MOLA,EPE LAGOS STATE",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1295,WINCREST SPECIALIST HOSPITAL LADIPO OSHODI,Hospital,"16, Edun Street, Oshodi,Lagos State",Lagos,Oshodi-Isolo,6.5693511,3.3390505,street
+1296,MACILAND MEDICAL CENTRE,Hospital,"51 LAFUNKE STR, PAPA MAJOR B/STOP, IJEGUN, LAGOS",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1297,PRISMS HEALTHCARE LTD,Diagnostic Centres,"10 Idita street, off Oyediran street, off Bode Thomas street, Surulere, Lagos",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1298,UNIQUE EYE CENTRE LIMITED VI,Optical / Ophthalmology,"101 Edo House,Ahmadu Bello Way, VICTORIA ISLAND,LAGOS",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1299,HEPHZIBAH EYE CARE-AGEGE-OKO OBA,Optical / Ophthalmology,"359 Old Abeokuta Road, beside the DSTV office, Opposite Oko oba Scheme 1 G.R.A, Oko oba, Agege. Lagos",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1300,HEPHZIBAH EYE CARE-AMUWO ODOFIN,Optical / Ophthalmology,"Saviors House by Maxxis Tyres,  Apple Junction (Festac Link Road), same building as NSITF.",Lagos,Amuwo-Odofin,6.4470565,3.2663155,lga_centroid
+1301,HEPHZIBAH EYE CARE-LAKOWE,Optical / Ophthalmology,"BnB mall (same building with Domino's Pizza), Golf bus stop Lakowe, Lekki-Epe Expressway way Ibeju Lekki, Lagos.",Lagos,Ibeju/Lekki,6.4711251,3.8147504,lga_centroid
+1302,HEPHZIBAH EYE CARE-AJAH,Optical / Ophthalmology,"Suit 1F13, The HUB plaza along Addo road, near Blenco supermarket, Ajah, Lagos State.",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1303,HEPHZIBAH EYE CARE-SURULERE,Optical / Ophthalmology,"55 Adelabu Street, Off Masha B/Stop, Surulere, Lagos.",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1304,HEPHZIBAH EYE CARE-ISHERI/IDIMU,Optical / Ophthalmology,"365, Isheri-Idimu Ikotun Road, Opposite St Peter's Anglican church, Isheri Alimosho, Lagos.",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1305,HEPHZIBAH EYE CARE-IKEJA,Optical / Ophthalmology,"27 Wemco Road, beside NSITF building,  beside NSITF building, same road as Domino's Pizza Agidingbi, Ogba Ikeja, Lagos.",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1306,FAITH & DAVE HOSPITAL,Hospital,"6,Hospital Road,Off Captain George,Afolabi Bus Stop Akesan Igango, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1307,MACILAND MEDICAL CENTRE BARIGA BRANCH,Hospital,"2, ONABOLA STREET, OWOTUTU, BARIGA",Lagos,Shomolu,6.5335645,3.3841634,lga_centroid
+1308,BODY SCULPTOR FITNESS,Gym/Fitness Centres,"PM PETROL STATION,GBELERO BUS-STOP EKORO JUNCTION, ABULE-EGBA, LAGOS",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1309,INSIGHTPLUS HEALTHCARE LIMITED (DIAGNOSTICS CENTRE) IGANDO,Hospital,"Km 4 Lasu-Isheri Express Road, Beside MRS Filling Station, Unity Bus stop, Igando, Lagos",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1310,ECLIPSE FITNESS GYM LIMITED,Gym/Fitness Centres,"1ST AND 2ND FLOOR,CHILABELLE MALL,ORCHILD ROAD LEKKI PHASE 2",Lagos,Eti-Osa,6.4592426,3.532073,lga_centroid
+1311,DEAN EYE CARE AGEGE,Optical / Ophthalmology,"102, Upper Amoo Youth Street, adjacent to Oalex Hotel & Suites, Orile Agege, Lagos State",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1312,R-JOLAD EXPRESS CLINIC PEN CINEMA,Hospital,"7, Olawoyin Street, Opposite Boluke Pharmacy, Pencinema, Agege  Lagos",Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1313,R-JOLAD EXPRESS CLINIC BAWALA,Hospital,"21, BAWALA STREET, BARIGA",Lagos,Shomolu,6.5450336,3.3765982,street
+1314,R-JOLAD EXPRESS CLINIC JARA MALL,Hospital,"Shop 4, Jara Mall, Simbiat Abiola Way, Ikeja",Lagos,Ikeja,6.601627,3.3515981,lga_centroid
+1315,TABBLOS EYE CLINIC,Optical / Ophthalmology,"57,Ogudu Road By Unity Close,Ogudu-Ojota",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1316,HIS GRACE VICTORY CLINIC AND MATERNITY NIG.LTD,Hospital,"12,Balogun  Shopitan Street Ogijo Last Bus Stop Off Ikorodu Shagamu EXP. road Behind M.R.S Filling Station Ogijo Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1317,BROAD GATE HOSPITAL,Hospital,"Plot 9, Church Street,Off Agodo Segun off Spintex Odogunyan Ikorodu",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1318,TREASTON HEALTHCARE,Hospital,13 PHILLIP MAJEKODUNMI ESTATE NEW OKO-OBA ABULE EGBA LAGOS,Lagos,Agege,6.6252516,3.3112096,lga_centroid
+1319,HANOVA HOSPITAL LTD,Hospital,"NO 3 BADRU KASSIM STREET, OFF ABRAHAM OKE-DELE, KETI EBUTE, IKORODU",Lagos,Ikorodu,6.6191233,3.5041271,lga_centroid
+1320,BERNICE SPECIALIST HOSPITAL,Hospital,"5 Fadare st, Mile 12, lagos",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1321,SUCCEXCEL EYE CLINIC AND OPTICAL SERVICE LTD,Optical / Ophthalmology,"49 Sunday Bada Street, by Ayajo Plaza, Isashi Ojo, Lagos",Lagos,Ojo,6.4624975,3.1657099,lga_centroid
+1322,CITY OF SALVATION HOSPITAL,Hospital,"109,AKOWONJO ROAD EGBEDA",Lagos,Alimosho,6.600292,3.3005755,street
+1323,OLABISI URGENT CARE,Hospital,"13,ABIODUN WRIGHT AVENUE,IKATE SURULERE LAGOS",Lagos,Surulere,6.4855737,3.3539907,lga_centroid
+1324,LAVIDA HOSPITAL,Hospital,"18,MUSTAPHA STREET,OFF MODINA ROAD, BY IGANDO POLICE STATION IGANDO, LAGOS",Lagos,Alimosho,6.5843883,3.2575876,lga_centroid
+1325,AL-AFIAT CONVALESCENT AND MATERNITY HOME,Hospital,"27,AINA ROAD,AGILITI MILE 12 KETU  LAGOS",Lagos,Kosofe,6.581974,3.4148359,lga_centroid
+1326,ST. DOMINIC MEDICAL & DIAGNOSTIC CENTER YABE,Hospital,"356,HERBERT MACAULAY WAY YABA,LAGOS",Lagos,Lagos Mainland,6.5069193,3.37812,street
