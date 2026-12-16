@@ -68,7 +68,7 @@ export class DeliveriesController {
   @Get("ops/v1/revenue-sources")
   async listRevenueSources(@Req() req: Request) {
     const actor = await this.auth(req);
-    this.identity.requireSupervisor(actor);
+    this.identity.requireRevenueView(actor);
     const sources = await this.revenueSources.list();
     // Contract price is finance/manager-facing; strip it from the pricing block
     // for supervisors, who still see the operator-facing allocated rate.
@@ -88,7 +88,7 @@ export class DeliveriesController {
   @Get("ops/v1/delivery-customers")
   async listCustomers(@Req() req: Request) {
     const actor = await this.auth(req);
-    this.identity.requireSupervisor(actor);
+    this.identity.requireRevenueView(actor);
     const customers = await this.deliveries.listCustomers();
     return {
       data: this.canSeeContract(actor) ? customers : customers.map(({ contract_price_ngn, ...row }: any) => row),
@@ -106,7 +106,7 @@ export class DeliveriesController {
     @Body() body: Record<string, unknown>
   ) {
     const actor = await this.auth(req);
-    this.identity.requireSystemAdmin(actor);
+    this.identity.requireFinanceMutation(actor);
     return this.mutate(this.key(rawKey), HttpStatus.CREATED, () => this.deliveries.createCustomer(body, actor.person_id));
   }
 
@@ -120,7 +120,7 @@ export class DeliveriesController {
     @Body() body: Record<string, unknown>
   ) {
     const actor = await this.auth(req);
-    this.identity.requireSystemAdmin(actor);
+    this.identity.requireFinanceMutation(actor);
     return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.deliveries.updateCustomer(customerId, body, actor.person_id));
   }
 
@@ -135,7 +135,7 @@ export class DeliveriesController {
     @Param("customerId") customerId: string
   ) {
     const actor = await this.auth(req);
-    this.identity.requireSystemAdmin(actor);
+    this.identity.requireFinanceMutation(actor);
     return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.deliveries.deleteCustomer(customerId, actor.person_id));
   }
 
@@ -144,7 +144,7 @@ export class DeliveriesController {
   @Get("ops/v1/delivery-allocated-prices")
   async listAllocatedPrices(@Req() req: Request) {
     const actor = await this.auth(req);
-    this.identity.requireSupervisor(actor);
+    this.identity.requireRevenueView(actor);
     return { data: await this.deliveries.listAllocatedPrices(), next_cursor: null };
   }
 
@@ -158,7 +158,7 @@ export class DeliveriesController {
     @Body() body: Record<string, unknown>
   ) {
     const actor = await this.auth(req);
-    this.identity.requireSystemAdmin(actor);
+    this.identity.requireFinanceMutation(actor);
     return this.mutate(this.key(rawKey), HttpStatus.CREATED, () => this.deliveries.createAllocatedPrice(body, actor.person_id));
   }
 
@@ -173,7 +173,7 @@ export class DeliveriesController {
     @Param("priceId") priceId: string
   ) {
     const actor = await this.auth(req);
-    this.identity.requireSystemAdmin(actor);
+    this.identity.requireFinanceMutation(actor);
     return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.deliveries.deleteAllocatedPrice(priceId, actor.person_id));
   }
 

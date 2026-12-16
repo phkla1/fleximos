@@ -151,6 +151,23 @@ export class AuthService {
     throw new ForbiddenException("This action requires a Supervisor or assigned Manager role.");
   }
 
+  // Read access to revenue sources, delivery customers and allocated prices. Both the
+  // operational side (supervisors, via ops-console) and the commercial side (finance,
+  // via the finance console) need to SEE this; editing contract/allocated prices is a
+  // finance-only mutation (requireFinanceMutation). Contract price is still stripped
+  // from the payload for actors without business oversight (see canSeeContract).
+  requireRevenueView(actor: OpsActor) {
+    if (
+      this.isSystemAdmin(actor)
+      || this.hasAssignedRole(actor, "manager")
+      || this.hasAssignedRole(actor, "supervisor")
+      || this.hasAssignedRole(actor, "finance")
+      || actor.roles.includes("supervisor")
+      || actor.roles.includes("manager")
+    ) return;
+    throw new ForbiddenException("This action requires a Supervisor, Manager or Finance role.");
+  }
+
   dataScope(actor: OpsActor): OpsDataScope {
     if (this.isSystemAdmin(actor)) return { unrestricted: true };
 

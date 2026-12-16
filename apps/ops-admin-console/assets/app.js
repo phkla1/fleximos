@@ -24,9 +24,7 @@ const state = {
   teams: [],
   alertGroups: [],
   serviceHealth: null,
-  deliveryCustomers: [],
   revenueSources: [],
-  allocatedPrices: [],
   onboardingRampProfiles: [],
   cohorts: [],
   onboardingSettings: { cohort_anchor_dow: 3 },
@@ -40,9 +38,6 @@ const state = {
   jobFilter: ""
 };
 
-// Row currently in inline-edit mode in the delivery-customer list.
-let editingCustomerId = null;
-
 const el = Object.fromEntries(
   [
     "notice", "connectionText", "activeOperatorCount", "openAlertCount",
@@ -55,7 +50,6 @@ const el = Object.fromEntries(
     "paceProfileForm", "paceProfileList", "efficiencyPolicyForm", "efficiencyPolicyList",
     "economicsPolicyForm", "economicsPolicyList",
     "leaderboardConfigForm", "leaderboardConfigSummary",
-    "deliveryCustomerList", "allocatedPriceList", "allocatedPriceForm",
     "revenueSourceList", "revenueSourceForm", "revenueSummary", "revenueFormHint",
     "jumiaSessionStatus", "jumiaSessionForm", "jumiaSessionMsg", "jumiaSnippetCopy", "jumiaSnippet",
     "fleetPolicyForm", "fleetPolicySummary",
@@ -120,7 +114,6 @@ el.attTo.value = lagosToday();
 el.paceProfileForm.elements.effective_from.value = lagosToday();
 el.efficiencyPolicyForm.elements.effective_from.value = lagosToday();
 el.economicsPolicyForm.elements.effective_from.value = lagosToday();
-el.allocatedPriceForm.elements.effective_from.value = lagosToday();
 el.onboardingRampForm.elements.effective_from.value = lagosToday();
 el.supervisorOnboardingForm.elements.start_date.value = lagosToday();
 
@@ -1555,65 +1548,6 @@ function render() {
     : `<div class="empty">No revenue sources defined yet.</div>`;
   if (el.revenueSummary) el.revenueSummary.textContent = `${rsCustomers.length} customer${rsCustomers.length === 1 ? "" : "s"} · ${rsPlatforms.length} platform${rsPlatforms.length === 1 ? "" : "s"}`;
 
-  el.deliveryCustomerList.innerHTML = state.deliveryCustomers.length ? state.deliveryCustomers.map((customer) => {
-    if (editingCustomerId === customer.delivery_customer_id) {
-      return `
-    <article class="policy-row" data-customer-row="${escapeHtml(customer.delivery_customer_id)}">
-      <div><strong>${escapeHtml(customer.name)}</strong></div>
-      <div class="inline-edit">
-        <label>Contract ₦/pkg<input type="number" min="1" step="any" value="${Number(customer.contract_price_ngn)}" data-field="contract_price_ngn" /></label>
-        <label>Contact<input value="${escapeHtml(customer.contact || "")}" data-field="contact" placeholder="Optional" /></label>
-        <label>Status<select data-field="status"><option value="active"${customer.status === "active" ? " selected" : ""}>active</option><option value="inactive"${customer.status !== "active" ? " selected" : ""}>inactive</option></select></label>
-        <button type="button" class="primary" data-save-customer="${escapeHtml(customer.delivery_customer_id)}">Save</button>
-        <button type="button" class="linklike" data-cancel-customer>Cancel</button>
-      </div>
-    </article>`;
-    }
-    return `
-    <article class="policy-row ${customer.status === "active" ? "" : "superseded"}">
-      <div><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.contact || "No contact")}</small><span class="pill ${customer.status === "active" ? "" : "superseded"}">${escapeHtml(customer.status)}</span></div>
-      <div><strong>₦${Number(customer.contract_price_ngn).toLocaleString()}/package contract</strong><small>Finance-facing; operators see the allocated price only</small>
-        <span class="row-actions"><button type="button" class="linklike" data-edit-customer="${escapeHtml(customer.delivery_customer_id)}">Edit</button>
-        <button type="button" class="linklike danger" data-delete-customer="${escapeHtml(customer.delivery_customer_id)}" data-customer-name="${escapeHtml(customer.name)}">Delete</button></span></div>
-    </article>`;
-  }).join("") : `<div class="empty">No delivery customers defined yet.</div>`;
-
-  // Keep the allocated-price form's customer selector in sync with the roster.
-  const customerName = new Map(state.deliveryCustomers.map((c) => [c.delivery_customer_id, c.name]));
-  const customerSelect = el.allocatedPriceForm.elements.delivery_customer_id;
-  if (customerSelect) {
-    const current = customerSelect.value;
-    customerSelect.innerHTML = `<option value="">Any customer (default)</option>`
-      + state.deliveryCustomers.map((c) =>
-        `<option value="${escapeHtml(c.delivery_customer_id)}">${escapeHtml(c.name)}</option>`).join("");
-    customerSelect.value = current;
-  }
-
-  const hasClassRate = { rider: false, driver: false };
-  for (const row of state.allocatedPrices) {
-    if ((row.operator_class || "all") === "rider") hasClassRate.rider = true;
-    if ((row.operator_class || "all") === "driver") hasClassRate.driver = true;
-  }
-  el.allocatedPriceList.innerHTML = state.allocatedPrices.map((price) => {
-    const operatorClass = price.operator_class || "all";
-    const sameClass = state.allocatedPrices.filter((row) => (row.operator_class || "all") === operatorClass);
-    const status = policyStatus({ effective_from: price.effective_from, effective_to: price.effective_to }, sameClass);
-    const classLabel = operatorClass === "all" ? "All" : operatorClass === "driver" ? "Drivers" : "Riders";
-    const customerLabel = price.delivery_customer_id ? (customerName.get(price.delivery_customer_id) || "customer") : null;
-    const basic = Number(price.daily_basic_ngn || 0);
-    // Make the override relationship explicit so "All" + "Riders" doesn't look
-    // like a conflict: All is the fallback for classes without their own rate.
-    const covered = ["rider", "driver"].filter((cls) => !hasClassRate[cls]);
-    const scopeNote = operatorClass === "all"
-      ? (covered.length ? `Fallback for ${covered.map((c) => c === "rider" ? "riders" : "drivers").join(" & ")} (no own rate)` : "Fallback (overridden for every class)")
-      : `Overrides the global rate for ${classLabel.toLowerCase()}`;
-    return `
-    <article class="policy-row ${status}">
-      <div><strong>₦${Number(price.price_ngn).toLocaleString()}/package allocated</strong><span class="pill ${operatorClass === "driver" ? "open" : ""}">${classLabel}</span>${customerLabel ? `<span class="pill">${escapeHtml(customerLabel)}</span>` : ""}<span class="pill ${status === "active" ? "" : status}">${status}</span></div>
-      <div><small>${escapeHtml(scopeNote)} · effective ${escapeHtml(effectiveWindow(price))}${basic ? ` · ₦${basic.toLocaleString()} daily basic` : ""}</small>
-        <button type="button" class="linklike danger" data-delete-allocated="${escapeHtml(price.allocated_price_id)}" data-price-label="${escapeHtml(classLabel)} ₦${Number(price.price_ngn).toLocaleString()}">Delete</button></div>
-    </article>`;
-  }).join("") || `<div class="empty">No allocated price configured.</div>`;
 
   const config = state.leaderboardConfig;
   el.leaderboardConfigSummary.innerHTML = config ? `
@@ -1707,7 +1641,7 @@ function render() {
   renderOnboarding();
   renderAccommodation();
   // Keep the live/active version front and centre; fold superseded history away.
-  ["efficiencyPolicyList", "economicsPolicyList", "allocatedPriceList", "paceProfileList", "onboardingRampList", "accommodationList"]
+  ["efficiencyPolicyList", "economicsPolicyList", "paceProfileList", "onboardingRampList", "accommodationList"]
     .forEach((id) => collapseHistory(el[id]));
 }
 
@@ -2024,13 +1958,11 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     ops("/ops/v1/vehicle-positions").catch(() => ({ positions: [], no_feed: [] }))]);
   const mapCourierTo = lagosToday();
   const mapCourierFrom = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-  const [leaderboardConfig, inspectionCompliance, fleetPolicy, deliveryCustomers, revenueSources, allocatedPrices, rampProfiles, cohorts, supervisorOnboardings, accommodation, integrationStatus, onboardingSettings, topPerformerSettings, unmatchedDrivers, platformRegistrations, courierAliases, courierSummary] = await Promise.all([
+  const [leaderboardConfig, inspectionCompliance, fleetPolicy, revenueSources, rampProfiles, cohorts, supervisorOnboardings, accommodation, integrationStatus, onboardingSettings, topPerformerSettings, unmatchedDrivers, platformRegistrations, courierAliases, courierSummary] = await Promise.all([
     ops("/ops/v1/leaderboard-config").catch(() => null),
     ops("/ops/v1/inspections/compliance").catch(() => null),
     ops("/ops/v1/fleet-policy").catch(() => null),
-    ops("/ops/v1/delivery-customers").catch(() => ({ data: [] })),
     ops("/ops/v1/revenue-sources").catch(() => ({ data: [] })),
-    ops("/ops/v1/delivery-allocated-prices").catch(() => ({ data: [] })),
     ops("/ops/v1/onboarding/ramp-profiles").catch(() => ({ data: [] })),
     ops("/ops/v1/onboarding/cohorts").catch(() => ({ data: [] })),
     ops("/ops/v1/supervisor-onboardings").catch(() => ({ data: [] })),
@@ -2098,8 +2030,6 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     serviceHealth,
     leaderboardConfig,
     inspectionCompliance,
-    deliveryCustomers: deliveryCustomers.data,
-    allocatedPrices: allocatedPrices.data,
     onboardingRampProfiles: rampProfiles.data,
     cohorts: cohorts.data,
     onboardingSettings: onboardingSettings || { cohort_anchor_dow: 3 },
@@ -2440,7 +2370,6 @@ function syncRevenueForm() {
   show("platform", kind === "ride_platform");
   show("vehicle_type", kind === "ride_platform");
   show("subtype", kind === "ride_platform");
-  show("pricing", kind === "delivery_customer");
   const hints = {
     api: "The connector pulls daily data automatically. Set its credentials as env vars on the server (shown on the card once added). Manual entry stays available if a pull fails.",
     headless: "The connector drives the partner's web portal automatically. Set its credentials as env vars on the server. Manual entry stays available if a pull fails.",
@@ -2459,52 +2388,25 @@ el.revenueSourceForm.addEventListener("submit", async (event) => {
   const mode = values.integration_mode;
   const automated = mode === "api" || mode === "headless";
   try {
-    if (values.kind === "delivery_customer") {
-      if (!(Number(values.contract_price_ngn) > 0)) { showError(new Error("A delivery customer needs a contract price.")); return; }
-      await ops("/ops/v1/delivery-customers", {
-        method: "POST",
-        headers: { "Idempotency-Key": key("dcustomer") },
-        body: JSON.stringify({
-          name: values.name,
-          contract_price_ngn: Number(values.contract_price_ngn),
-          integration_mode: mode,
-          connector_provider: automated && values.connector_provider ? values.connector_provider.trim() : null,
-          status: values.status
-        })
-      });
-    } else {
-      const platform = (values.platform || values.connector_provider || values.name || "").toString().trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
-      await ops("/ops/v1/platform-accounts", {
-        method: "POST",
-        headers: { "Idempotency-Key": key("platform") },
-        body: JSON.stringify({
-          platform,
-          display_name: values.name,
-          vehicle_type: values.vehicle_type || "motorbike",
-          account_subtype: values.account_subtype || "ride_hailing",
-          credentials_key: automated && values.connector_provider ? values.connector_provider.trim().toUpperCase() : platform.toUpperCase(),
-          integration_mode: mode,
-          is_active: values.status !== "inactive"
-        })
-      });
-    }
+    // Ops-admin adds ride platforms only. Delivery customers + their commercial
+    // pricing live in the Finance console (requireFinanceMutation).
+    const platform = (values.platform || values.connector_provider || values.name || "").toString().trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    await ops("/ops/v1/platform-accounts", {
+      method: "POST",
+      headers: { "Idempotency-Key": key("platform") },
+      body: JSON.stringify({
+        platform,
+        display_name: values.name,
+        vehicle_type: values.vehicle_type || "motorbike",
+        account_subtype: values.account_subtype || "ride_hailing",
+        credentials_key: automated && values.connector_provider ? values.connector_provider.trim().toUpperCase() : platform.toUpperCase(),
+        integration_mode: mode,
+        is_active: values.status !== "inactive"
+      })
+    });
     el.revenueSourceForm.reset();
     syncRevenueForm();
     await refresh("Revenue source added.");
-  } catch (error) { showError(error); }
-});
-
-// Delete an allocated-price version (e.g. clearing the stale seed).
-el.allocatedPriceList.addEventListener("click", async (event) => {
-  const del = event.target.closest("[data-delete-allocated]");
-  if (!del) return;
-  if (!window.confirm(`Delete the ${del.dataset.priceLabel} allocated price? (You can't delete the last remaining price.)`)) return;
-  try {
-    await ops(`/ops/v1/delivery-allocated-prices/${del.dataset.deleteAllocated}`, {
-      method: "DELETE",
-      headers: { "Idempotency-Key": key("allocated-del") }
-    });
-    await refresh("Allocated price deleted.");
   } catch (error) { showError(error); }
 });
 
@@ -2591,67 +2493,6 @@ document.addEventListener("click", (event) => {
     const policy = state.economicsPolicies.find((x) => x.economics_policy_id === editEcon.dataset.editEconomics);
     if (policy) { fillEconomicsForm(policy); openPolicyPanel("economicsPolicyPanel"); }
   }
-});
-
-// Inline edit for delivery customers (contract price / contact / status).
-el.deliveryCustomerList.addEventListener("click", async (event) => {
-  const edit = event.target.closest("[data-edit-customer]");
-  const cancel = event.target.closest("[data-cancel-customer]");
-  const save = event.target.closest("[data-save-customer]");
-  const del = event.target.closest("[data-delete-customer]");
-  if (edit) { editingCustomerId = edit.dataset.editCustomer; render(); return; }
-  if (cancel) { editingCustomerId = null; render(); return; }
-  if (del) {
-    const name = del.dataset.customerName || "this customer";
-    if (!window.confirm(`Delete "${name}"? This cannot be undone. (Customers with delivery batches or import history can't be deleted — set them inactive instead.)`)) return;
-    try {
-      await ops(`/ops/v1/delivery-customers/${del.dataset.deleteCustomer}`, {
-        method: "DELETE",
-        headers: { "Idempotency-Key": key("dcustomer-del") }
-      });
-      await refresh(`Deleted "${name}".`);
-    } catch (error) { showError(error); }
-    return;
-  }
-  if (save) {
-    const row = save.closest("[data-customer-row]");
-    const field = (name) => row.querySelector(`[data-field="${name}"]`);
-    const body = {
-      contract_price_ngn: Number(field("contract_price_ngn").value),
-      contact: field("contact").value.trim() || null,
-      status: field("status").value
-    };
-    try {
-      await ops(`/ops/v1/delivery-customers/${save.dataset.saveCustomer}`, {
-        method: "PATCH",
-        headers: { "Idempotency-Key": key("dcustomer-edit") },
-        body: JSON.stringify(body)
-      });
-      editingCustomerId = null;
-      await refresh("Delivery customer updated.");
-    } catch (error) { showError(error); }
-  }
-});
-
-el.allocatedPriceForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const values = Object.fromEntries(new FormData(el.allocatedPriceForm));
-  try {
-    await ops("/ops/v1/delivery-allocated-prices", {
-      method: "POST",
-      headers: { "Idempotency-Key": key("allocated") },
-      body: JSON.stringify({
-        price_ngn: Number(values.price_ngn),
-        operator_class: values.operator_class || "all",
-        daily_basic_ngn: Number(values.daily_basic_ngn || 0),
-        delivery_customer_id: values.delivery_customer_id || null,
-        effective_from: values.effective_from
-      })
-    });
-    el.allocatedPriceForm.reset();
-    el.allocatedPriceForm.elements.effective_from.value = lagosToday();
-    await refresh("Allocated price saved.");
-  } catch (error) { showError(error); }
 });
 
 el.onboardingRampForm.addEventListener("submit", async (event) => {

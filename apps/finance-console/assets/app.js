@@ -12,6 +12,9 @@ const state = {
   transactions: [],
   reconciliationRuns: [],
   periodCloses: [],
+  deliveryCustomers: [],
+  allocatedPrices: [],
+  editingCustomerId: null,
   actorProfile: null,
   paymentsHealth: null,
   paymentsAvailable: false,
@@ -28,7 +31,9 @@ const ids = [
   "cashExposureMetric", "cashExposureMetricNote", "periodCloseBanner", "cashSummaryList", "cashExceptionList",
   "periodCloseList", "exportCashCsv", "exportAccountsCsv", "exportEarningsCsv", "earningsRows", "earningsFoot", "earningsContext", "adjustmentDialog", "adjustmentForm", "adjustmentDialogTitle",
   "adjustmentDialogSummary", "adjustmentOperatorId", "adjustmentType", "adjustmentAmount",
-  "adjustmentReason", "adjustmentEvidence", "adjustmentNotes"
+  "adjustmentReason", "adjustmentEvidence", "adjustmentNotes",
+  "deliveryCustomerList", "deliveryCustomerForm", "deliveryCustomerPanel",
+  "allocatedPriceList", "allocatedPriceForm", "pricingViewOnly", "pricingAccessNote"
 ];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const query = new URLSearchParams(location.search);
@@ -222,6 +227,7 @@ function render() {
   unlockSubmitButtons();
   syncPaymentRecordForm();
   renderEarnings();
+  renderPricing();
   const activeOperators = state.operators.filter((operator) => operator.operator_status === "active");
   const netEarnings = state.performance.reduce((totals, record) => {
     const type = record.platform_vehicle_type || record.vehicle_type;
@@ -477,12 +483,14 @@ async function refresh({ keepRange = false } = {}) {
   el.dateTo.value = dateTo;
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
   const operatingDate = dateTo;
-  const [performance, mileage, cashStatus, cashAdjustments, closeouts] = await Promise.all([
+  const [performance, mileage, cashStatus, cashAdjustments, closeouts, deliveryCustomers, allocatedPrices] = await Promise.all([
     ops(`/ops/v1/daily-performance?${range}`),
     ops(`/ops/v1/mileage-reconciliations?${range}`),
     ops(`/ops/v1/cash/status?${range}`),
     ops(`/ops/v1/cash/adjustments?${range}`),
-    ops(`/ops/v1/daily-closeouts?${range}`)
+    ops(`/ops/v1/daily-closeouts?${range}`),
+    ops("/ops/v1/delivery-customers").catch(() => ({ data: [] })),
+    ops("/ops/v1/delivery-allocated-prices").catch(() => ({ data: [] }))
   ]);
   let paymentsState = {
     paymentsHealth: null,
@@ -524,6 +532,8 @@ async function refresh({ keepRange = false } = {}) {
     cashStatus: cashStatus.data,
     cashAdjustments: cashAdjustments.data,
     closeouts: closeouts.data,
+    deliveryCustomers: deliveryCustomers.data || [],
+    allocatedPrices: allocatedPrices.data || [],
     actorProfile,
     operatingDate,
     dateFrom,
@@ -1047,5 +1057,194 @@ async function closeSelectedPeriod() {
   state.lastSandboxMessage = `Accounting period ${close.status.replaceAll("_", " ")} with ${close.deposit_count} deposits and ${close.exception_count} exceptions.`;
   await refresh();
 }
+
+/* ---------- delivery pricing (commercial; moved here from ops-admin) ----------
+   Finance owns contract + allocated prices. Writes hit requireFinanceMutation on
+   the server; the UI also hides the editors for a view-only (manager) actor. */
+const lagosToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const idem = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+function allocatedStatus(price, sameScope) {
+  const today = lagosToday();
+  const from = String(price.effective_from || "").slice(0, 10);
+  const to = price.effective_to ? String(price.effective_to).slice(0, 10) : null;
+  if (from && from > today) return "scheduled";
+  if (to && to < today) return "superseded";
+  const started = sameScope
+    .map((r) => String(r.effective_from || "").slice(0, 10))
+    .filter((d) => d && d <= today).sort();
+  const latest = started[started.length - 1];
+  return from === latest ? "current" : "superseded";
+}
+
+function renderPricing() {
+  if (!el.deliveryCustomerList) return;
+  const canEdit = canFinanceMutate();
+  if (el.pricingViewOnly) el.pricingViewOnly.hidden = canEdit;
+  if (el.pricingAccessNote) el.pricingAccessNote.textContent = accessModeLabel();
+  if (el.deliveryCustomerPanel) el.deliveryCustomerPanel.hidden = !canEdit;
+  const allocPanel = el.allocatedPriceForm ? el.allocatedPriceForm.closest("details") : null;
+  if (allocPanel) allocPanel.hidden = !canEdit;
+
+  el.deliveryCustomerList.innerHTML = state.deliveryCustomers.length ? state.deliveryCustomers.map((customer) => {
+    if (canEdit && state.editingCustomerId === customer.delivery_customer_id) {
+      return `
+      <article class="policy-row" data-customer-row="${escapeHtml(customer.delivery_customer_id)}">
+        <div><strong>${escapeHtml(customer.name)}</strong></div>
+        <div class="inline-edit">
+          <label>Contract ₦/pkg<input type="number" min="1" step="any" value="${Number(customer.contract_price_ngn)}" data-field="contract_price_ngn" /></label>
+          <label>Contact<input value="${escapeHtml(customer.contact || "")}" data-field="contact" placeholder="Optional" /></label>
+          <label>Status<select data-field="status"><option value="active"${customer.status === "active" ? " selected" : ""}>active</option><option value="inactive"${customer.status !== "active" ? " selected" : ""}>inactive</option></select></label>
+          <button type="button" class="primary" data-save-customer="${escapeHtml(customer.delivery_customer_id)}">Save</button>
+          <button type="button" class="linklike" data-cancel-customer>Cancel</button>
+        </div>
+      </article>`;
+    }
+    const actions = canEdit
+      ? `<span class="row-actions"><button type="button" class="linklike" data-edit-customer="${escapeHtml(customer.delivery_customer_id)}">Edit</button> <button type="button" class="linklike danger" data-delete-customer="${escapeHtml(customer.delivery_customer_id)}" data-customer-name="${escapeHtml(customer.name)}">Delete</button></span>`
+      : "";
+    return `
+    <article class="policy-row ${customer.status === "active" ? "" : "superseded"}">
+      <div><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.contact || "No contact")}</small><span class="pill ${customer.status === "active" ? "" : "superseded"}">${escapeHtml(customer.status)}</span></div>
+      <div><strong>₦${Number(customer.contract_price_ngn).toLocaleString()}/package contract</strong><small>Finance-facing; operators see the allocated price only</small>${actions}</div>
+    </article>`;
+  }).join("") : `<div class="empty">No delivery customers defined yet.</div>`;
+
+  const customerName = new Map(state.deliveryCustomers.map((c) => [c.delivery_customer_id, c.name]));
+  const customerSelect = el.allocatedPriceForm ? el.allocatedPriceForm.elements.delivery_customer_id : null;
+  if (customerSelect) {
+    const current = customerSelect.value;
+    customerSelect.innerHTML = `<option value="">Any customer (default)</option>`
+      + state.deliveryCustomers.map((c) => `<option value="${escapeHtml(c.delivery_customer_id)}">${escapeHtml(c.name)}</option>`).join("");
+    customerSelect.value = current;
+  }
+
+  el.allocatedPriceList.innerHTML = state.allocatedPrices.length ? state.allocatedPrices.map((price) => {
+    const operatorClass = price.operator_class || "all";
+    const sameScope = state.allocatedPrices.filter((row) =>
+      (row.operator_class || "all") === operatorClass
+      && (row.delivery_customer_id || null) === (price.delivery_customer_id || null));
+    const status = allocatedStatus(price, sameScope);
+    const classLabel = operatorClass === "all" ? "All" : operatorClass === "driver" ? "Drivers" : "Riders";
+    const customerLabel = price.delivery_customer_id ? (customerName.get(price.delivery_customer_id) || "customer") : null;
+    const basic = Number(price.daily_basic_ngn || 0);
+    const del = canEdit
+      ? `<button type="button" class="linklike danger" data-delete-allocated="${escapeHtml(price.allocated_price_id)}" data-price-label="${escapeHtml(classLabel)} ₦${Number(price.price_ngn).toLocaleString()}">Delete</button>`
+      : "";
+    return `
+    <article class="policy-row ${status === "current" ? "" : "superseded"}">
+      <div><strong>₦${Number(price.price_ngn).toLocaleString()}/package allocated</strong><small>${classLabel}${customerLabel ? ` · ${escapeHtml(customerLabel)}` : ""}${basic ? ` · ₦${basic.toLocaleString()}/day basic` : ""} · effective from ${escapeHtml(String(price.effective_from).slice(0, 10))}</small></div>
+      <div><span class="pill ${status === "current" ? "" : "superseded"}">${status}</span>${del}</div>
+    </article>`;
+  }).join("") : `<div class="empty">No allocated prices set yet.</div>`;
+
+  const effFrom = el.allocatedPriceForm ? el.allocatedPriceForm.elements.effective_from : null;
+  if (effFrom && !effFrom.value) effFrom.value = lagosToday();
+}
+
+// Create a delivery customer with its contract price.
+el.deliveryCustomerForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(el.deliveryCustomerForm));
+  if (!(Number(values.contract_price_ngn) > 0)) { showError(new Error("A delivery customer needs a contract price.")); return; }
+  const automated = values.integration_mode === "api" || values.integration_mode === "headless";
+  try {
+    await request(opsBase, "/ops/v1/delivery-customers", {
+      method: "POST",
+      idempotencyKey: idem("dcustomer"),
+      body: {
+        name: values.name,
+        contract_price_ngn: Number(values.contract_price_ngn),
+        integration_mode: values.integration_mode,
+        connector_provider: automated && values.connector_provider ? String(values.connector_provider).trim() : null,
+        status: values.status
+      }
+    });
+    el.deliveryCustomerForm.reset();
+    await refresh({ keepRange: true });
+    el.notice.textContent = "Delivery customer added.";
+    el.notice.classList.remove("error");
+  } catch (error) { showError(error); }
+});
+
+// Edit / save / delete a delivery customer.
+el.deliveryCustomerList?.addEventListener("click", async (event) => {
+  const edit = event.target.closest("[data-edit-customer]");
+  const cancel = event.target.closest("[data-cancel-customer]");
+  const save = event.target.closest("[data-save-customer]");
+  const del = event.target.closest("[data-delete-customer]");
+  if (edit) { state.editingCustomerId = edit.dataset.editCustomer; render(); return; }
+  if (cancel) { state.editingCustomerId = null; render(); return; }
+  if (save) {
+    const row = save.closest("[data-customer-row]");
+    const field = (name) => row.querySelector(`[data-field="${name}"]`);
+    try {
+      await request(opsBase, `/ops/v1/delivery-customers/${save.dataset.saveCustomer}`, {
+        method: "PATCH",
+        idempotencyKey: idem("dcustomer-edit"),
+        body: {
+          contract_price_ngn: Number(field("contract_price_ngn").value),
+          contact: field("contact").value.trim() || null,
+          status: field("status").value
+        }
+      });
+      state.editingCustomerId = null;
+      await refresh({ keepRange: true });
+      el.notice.textContent = "Delivery customer updated.";
+      el.notice.classList.remove("error");
+    } catch (error) { showError(error); }
+    return;
+  }
+  if (del) {
+    if (!window.confirm(`Delete delivery customer "${del.dataset.customerName}"? This cannot be undone.`)) return;
+    try {
+      await request(opsBase, `/ops/v1/delivery-customers/${del.dataset.deleteCustomer}`, {
+        method: "DELETE", idempotencyKey: idem("dcustomer-del")
+      });
+      await refresh({ keepRange: true });
+      el.notice.textContent = "Delivery customer deleted.";
+      el.notice.classList.remove("error");
+    } catch (error) { showError(error); }
+  }
+});
+
+// Set an allocated price.
+el.allocatedPriceForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(el.allocatedPriceForm));
+  try {
+    await request(opsBase, "/ops/v1/delivery-allocated-prices", {
+      method: "POST",
+      idempotencyKey: idem("allocated"),
+      body: {
+        price_ngn: Number(values.price_ngn),
+        operator_class: values.operator_class,
+        daily_basic_ngn: Number(values.daily_basic_ngn || 0),
+        delivery_customer_id: values.delivery_customer_id || null,
+        effective_from: values.effective_from
+      }
+    });
+    el.allocatedPriceForm.reset();
+    el.allocatedPriceForm.elements.effective_from.value = lagosToday();
+    await refresh({ keepRange: true });
+    el.notice.textContent = "Allocated price saved.";
+    el.notice.classList.remove("error");
+  } catch (error) { showError(error); }
+});
+
+// Delete an allocated-price version.
+el.allocatedPriceList?.addEventListener("click", async (event) => {
+  const del = event.target.closest("[data-delete-allocated]");
+  if (!del) return;
+  if (!window.confirm(`Delete allocated price ${del.dataset.priceLabel}? This cannot be undone.`)) return;
+  try {
+    await request(opsBase, `/ops/v1/delivery-allocated-prices/${del.dataset.deleteAllocated}`, {
+      method: "DELETE", idempotencyKey: idem("allocated-del")
+    });
+    await refresh({ keepRange: true });
+    el.notice.textContent = "Allocated price deleted.";
+    el.notice.classList.remove("error");
+  } catch (error) { showError(error); }
+});
 
 refresh().then(syncRangeUI).catch(showError);
