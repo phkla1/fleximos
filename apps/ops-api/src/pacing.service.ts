@@ -83,8 +83,10 @@ export class PacingService {
       const sched = schedule.get(row.operator_id) || { assigned: 0, delivered: 0, earned: 0 };
       const scheduledEarned = Math.round(sched.earned * 100) / 100;
       // Net earnings is the pace metric (the target is net); scheduled-delivery
-      // attributed earnings add to it for the combined headline.
-      const onlineEarned = Number(row.net_earnings_ngn || 0);
+      // attributed earnings add to it for the combined headline. teamBoard now
+      // folds delivery into net_earnings_ngn, so take the ride-only figure here
+      // and add scheduled delivery ourselves — otherwise delivery double-counts.
+      const onlineEarned = Number(row.ride_net_earnings_ngn ?? row.net_earnings_ngn ?? 0);
       const dailyTarget = Number(row.daily_revenue_target_ngn || 0);
       const onlineTarget = Math.max(0, Math.round((dailyTarget - scheduledEarned) * 100) / 100);
 
@@ -159,8 +161,9 @@ export class PacingService {
         combined_expected_ngn: Number(row.expected_revenue_ngn || 0),
         combined_pace_status: combinedPace.pace_status,
         combined_pace_variance_pct: combinedPace.pace_variance_pct,
-        // Ride-only pace stays available (from teamBoard).
-        ride_pace_status: row.pace_status,
+        // Ride-only (online) pace — teamBoard's pace_status is now combined, so
+        // use the online pace we computed from the ride-only figure here.
+        ride_pace_status: onlinePace.pace_status,
         // Onboarding ramp (null once graduated) — drives the war-room chip.
         onboarding_ramp: onboarding,
         steady_state_target_ngn: Number(row.steady_state_target_ngn || row.daily_revenue_target_ngn || 0),

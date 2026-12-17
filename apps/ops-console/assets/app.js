@@ -785,10 +785,10 @@ function operatorTile(row, compact = false) {
         <span class="pace-status ${escapeHtml(row.pace_status || "none")}">${escapeHtml(paceLabel)}</span>
       </div>
       <div class="tile-status"><span class="status-dot ${escapeHtml(row.current_status)}"></span>${escapeHtml(String(row.current_status).replaceAll("_", " "))}<small>${row.last_seen_at ? `Last seen ${timeOf(row.last_seen_at)}` : "No platform activity"}</small></div>
-      <div class="progress-label"><span>${money(revenue)} of ${money(target)}</span><strong>${progress}%</strong></div>
+      <div class="progress-label"><span${Number(row.delivery_net_earnings_ngn || 0) > 0 ? ` title="Ride ${money(row.ride_net_earnings_ngn)} + delivery ${money(row.delivery_net_earnings_ngn)}"` : ""}>${money(revenue)} of ${money(target)}</span><strong>${progress}%</strong></div>
       <div class="progress-track"><span style="width:${progress}%"></span></div>
       <div class="tile-stats"><span><strong>${Number(row.trips_total)}</strong> trips</span><span><strong>${Number(row.hours_online).toFixed(1)}</strong> hrs</span><span><strong>${row.alerts ? row.alerts.length : Number(row.open_alerts)}</strong> alerts</span></div>
-      <div class="platform-line">${(row.platforms || []).map((platform) => `<span class="${platform.vehicle_type === "car" ? "car" : "bike"}">${escapeHtml(platform.vehicle_type === "car" ? "Car" : "Bike")} · ${escapeHtml(platform.display_name)}</span>`).join("") || "<span>No feed</span>"}${compact ? "" : `<small>${escapeHtml(expectedLabel)} ${money(expected)}</small>`}</div>
+      <div class="platform-line">${(row.platforms || []).map((platform) => `<span class="${platform.vehicle_type === "car" ? "car" : "bike"}">${escapeHtml(platform.vehicle_type === "car" ? "Car" : "Bike")} · ${escapeHtml(platform.display_name)}</span>`).join("")}${Number(row.delivery_parcels || 0) > 0 ? `<span class="delivery" title="Attributed delivery earnings: ${money(row.delivery_net_earnings_ngn)} from ${Number(row.delivery_parcels)} parcels">Delivery · ${Number(row.delivery_parcels)} parcels</span>` : ""}${(row.platforms || []).length || Number(row.delivery_parcels || 0) > 0 ? "" : "<span>No feed</span>"}${compact ? "" : `<small>${escapeHtml(expectedLabel)} ${money(expected)}</small>`}</div>
     </button>`;
 }
 

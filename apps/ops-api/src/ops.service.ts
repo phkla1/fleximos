@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, forwardRef } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import type { OpsDataScope } from "./auth.service.js";
 import { AccommodationService } from "./accommodation.service.js";
 import { DatabaseService } from "./database.service.js";
+import { DeliveriesService } from "./deliveries.service.js";
 import { OnboardingService } from "./onboarding.service.js";
 
 type RecordBody = Record<string, unknown>;
@@ -22,7 +23,8 @@ export class OpsService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(OnboardingService) private readonly onboarding: OnboardingService,
-    @Inject(AccommodationService) private readonly accommodation: AccommodationService
+    @Inject(AccommodationService) private readonly accommodation: AccommodationService,
+    @Inject(forwardRef(() => DeliveriesService)) private readonly deliveries: DeliveriesService
   ) {}
 
   private id(prefix: string) {
@@ -3149,6 +3151,15 @@ export class OpsService {
     // operator went live contribute nothing.
     const rampFn = await this.onboarding.rampResolver();
     const dates = this.rangeDays(from, days);
+    // Attributed delivery earnings (allocated ₦/parcel) per operator over the
+    // same range, so the board's Net earnings embodies ALL of the day's work —
+    // ride-hailing AND delivery (Speedaf, Jumia, …) — in one figure, not a
+    // separate column per platform. Keyed off the same allocated-price model as
+    // pacing and analytics, so the three surfaces agree.
+    const deliveryTotals = await this.deliveries.operatorDeliveryTotals(from, to);
+    const deliveryByOperator = new Map(
+      (deliveryTotals as any[]).map((d) => [d.operator_id, d])
+    );
     return rows.map((row) => {
       // Rate is ALWAYS resolvable: a registered vehicle's type, else the operator's
       // class (rider ⇒ bike, driver ⇒ car). HR does not assign an operator without a
@@ -3176,6 +3187,15 @@ export class OpsService {
       const onPath = !!row.mapped;
       const span = this.operatorRangeTarget(
         baseTarget, dates, (d) => rampFn.multiplierFor(row.operator_id, d), profile?.checkpoints ?? null, onPath);
+      // Fold attributed delivery earnings into net. ride_net_earnings_ngn keeps
+      // the ride-only value the pacing engine needs for its online/scheduled
+      // split; net_earnings_ngn (the headline, and what pace judges) is the
+      // combined take-home across ride-hailing and delivery.
+      const rideNet = Number(row.net_earnings_ngn || 0);
+      const del: any = deliveryByOperator.get(row.operator_id);
+      const deliveryNet = del ? Math.round(Number(del.allocated || 0) * 100) / 100 : 0;
+      const deliveryParcels = del ? Number(del.delivered || 0) : 0;
+      const combinedNet = Math.round((rideNet + deliveryNet) * 100) / 100;
       return {
         ...row,
         mapped: onPath,
@@ -3195,9 +3215,13 @@ export class OpsService {
         range_revenue_target_ngn: Math.round(span.fullTarget * 100) / 100,
         expected_revenue_pct: Math.round(span.expectedPct * 10) / 10,
         expected_revenue_ngn: Math.round(span.expected * 100) / 100,
+        ride_net_earnings_ngn: Math.round(rideNet * 100) / 100,
+        delivery_net_earnings_ngn: deliveryNet,
+        delivery_parcels: deliveryParcels,
+        net_earnings_ngn: combinedNet,
         // The daily target (25k/28k etc.) is NET earnings, so pace judges net
-        // earnings — not gross ride revenue — against it.
-        ...this.paceStatus(Number(row.net_earnings_ngn), span.expected, span.fullTarget,
+        // earnings — the combined ride + delivery take-home — against it.
+        ...this.paceStatus(combinedNet, span.expected, span.fullTarget,
           Number(profile?.warning_tolerance_pct || 10), Number(profile?.critical_tolerance_pct || 20))
       };
     });

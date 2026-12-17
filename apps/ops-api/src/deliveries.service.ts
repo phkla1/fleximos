@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, forwardRef } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { OpsDataScope } from "./auth.service.js";
 import { DatabaseService } from "./database.service.js";
@@ -23,7 +23,7 @@ const failedReasons = new Set([
 export class DeliveriesService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
-    @Inject(OpsService) private readonly ops: OpsService
+    @Inject(forwardRef(() => OpsService)) private readonly ops: OpsService
   ) {}
 
   private id(prefix: string) {
