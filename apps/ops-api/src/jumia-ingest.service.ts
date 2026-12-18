@@ -160,12 +160,13 @@ export class JumiaIngestService {
     if (!config) return { received: 0, mapped: 0, unmapped: 0, auto_mapped: 0, skipped: "not_configured" as const };
     await this.ensureSchema();
 
-    const account = await this.db.one<any>(
-      "SELECT platform_account_id FROM ops_platform_accounts WHERE platform_account_id = $1 AND is_active = TRUE",
-      [PLATFORM_ACCOUNT_ID]
-    );
-    if (!account) return { received: 0, mapped: 0, unmapped: 0, auto_mapped: 0, skipped: "no_active_account" as const };
-
+    // No active-account gate: ensureSchema() deliberately RETIRES platform_jumia_lagos
+    // (is_active=FALSE) — it survives only as a data tag on the raw ops_jumia_* tables.
+    // Jumia-as-delivery-customer is gated by jumiaConfigFromEnv()/session above and by
+    // the dcustomer_jumia customer; the old is_active check here made pull() bail on
+    // every run after the first (it retired the account, then rejected it), so delivery
+    // materialization was never reached. (Disable Jumia via config/session or the
+    // delivery customer, not the retired account flag.)
     const eventDate = nominalDate || this.ops.lagosDate();
     const connector = new JumiaConnector(config);
     const day: JumiaDay = await connector.pullDay(eventDate, opts);
