@@ -240,7 +240,7 @@ export class DeliveriesImportService {
     // 2. Resolve each (courier, site) to one operator and sum per operator (a
     //    rider mapped at two names/sites folds together), tracking amoeba for
     //    batching. Pool couriers resolve to null and stay uncredited.
-    const perOperator = new Map<string, { amoebaId: string; assigned: number; delivered: number; failed: number; returned: number; contractRevenue?: number | null }>();
+    const perOperator = new Map<string, { amoebaId: string; assigned: number; delivered: number; failed: number; returned: number }>();
     for (const row of courierRows) {
       const resolved = await this.resolveOperator(customerId, normaliseSite(row.delivery_site), row.courier_norm);
       if (!resolved) continue; // unmapped or pool — stays uncredited
@@ -253,49 +253,34 @@ export class DeliveriesImportService {
       perOperator.set(String(resolved.operator_id), entry);
     }
 
-    // 3-6. Materialize the resolved tallies onto the batch/assignment model
-    //      (shared with the Jumia delivery bridge; idempotent per customer-day).
-    return this.materializeImportDay(customerId, date, "speedaf-import", perOperator, actorPersonId);
-  }
-
-  // Shared materialization of one customer-day's attribution onto the
-  // batch/assignment model from PRE-RESOLVED per-operator tallies. Used by both
-  // the Speedaf waybill reattribution and the Jumia delivery bridge, so every
-  // count-based delivery source earns through the same allocated-price path.
-  // Idempotent: upserts the operators that belong now (exact counts) and removes
-  // import-owned assignments for this manifest that no longer resolve here
-  // (re-map / unmap). A tally's `contractRevenue` is the partner's actual company
-  // revenue for that operator's deliveries (Jumia's real stop fees); null/omitted
-  // falls back to delivered_count * flat contract price (Speedaf / manual).
-  async materializeImportDay(
-    customerId: string,
-    date: string,
-    manifestRef: string,
-    perOperator: Map<string, { amoebaId: string; assigned: number; delivered: number; failed: number; returned: number; contractRevenue?: number | null }>,
-    actorPersonId: string
-  ) {
+    // 3. Which operators currently hold import-owned assignments for this day —
+    //    so we can remove any that no longer resolve here (re-map / unmap).
     const existing = await this.db.many<any>(
       `SELECT a.assignment_id, a.operator_id, a.batch_id
        FROM ops_delivery_assignments a
        JOIN ops_delivery_batches b ON b.batch_id = a.batch_id
-       WHERE b.delivery_customer_id=$1 AND b.batch_date=$2 AND b.manifest_ref=$3`,
-      [customerId, date, manifestRef]
+       WHERE b.delivery_customer_id=$1 AND b.batch_date=$2 AND b.manifest_ref='speedaf-import'`,
+      [customerId, date]
     );
+
+    // 4. Upsert the operators that belong here now.
     const receivedByBatch = new Map<string, number>();
     const credited: Array<{ operator_id: string; delivered: number }> = [];
     for (const [operatorId, tally] of perOperator) {
-      const batch = await this.importBatchFor(customerId, tally.amoebaId, date, actorPersonId, manifestRef);
-      await this.upsertAssignment(batch.batch_id, operatorId, tally, actorPersonId, /* exact */ true, tally.contractRevenue ?? null);
+      const batch = await this.importBatchFor(customerId, tally.amoebaId, date, actorPersonId);
+      await this.upsertAssignment(batch.batch_id, operatorId, tally, actorPersonId, /* exact */ true);
       receivedByBatch.set(batch.batch_id, (receivedByBatch.get(batch.batch_id) || 0) + tally.assigned);
       credited.push({ operator_id: operatorId, delivered: tally.delivered });
     }
-    // Remove stale import-owned assignments (an operator that lost the day).
+
+    // 5. Remove stale import-owned assignments (an operator that lost the day).
     for (const row of existing) {
       if (perOperator.has(String(row.operator_id))) continue;
       await this.db.exec("DELETE FROM ops_delivery_assignments WHERE assignment_id=$1", [row.assignment_id]);
       await this.ops.audit("delivery_assignment.recompute_removed", "delivery_assignment", row.assignment_id, row, null, actorPersonId);
     }
-    // Roll the received/sorted counts back onto each touched batch.
+
+    // 6. Roll the received/sorted counts back onto each touched batch.
     for (const [batchId, received] of receivedByBatch) {
       await this.db.exec(
         `UPDATE ops_delivery_batches
@@ -359,12 +344,12 @@ export class DeliveriesImportService {
   // Find (or make) the import-owned batch for a customer/amoeba/day. Import
   // batches are tagged manifest_ref='speedaf-import' so re-imports reuse them
   // and never collide with a supervisor's manual batch.
-  private async importBatchFor(customerId: string, amoebaId: string, batchDate: string, actorPersonId: string, manifestRef = "speedaf-import") {
+  private async importBatchFor(customerId: string, amoebaId: string, batchDate: string, actorPersonId: string) {
     const existing = await this.db.one<any>(
       `SELECT * FROM ops_delivery_batches
-       WHERE delivery_customer_id=$1 AND amoeba_id=$2 AND batch_date=$3 AND manifest_ref=$4
+       WHERE delivery_customer_id=$1 AND amoeba_id=$2 AND batch_date=$3 AND manifest_ref='speedaf-import'
        LIMIT 1`,
-      [customerId, amoebaId, batchDate, manifestRef]
+      [customerId, amoebaId, batchDate]
     );
     if (existing) return existing;
     const timestamp = this.now();
@@ -373,7 +358,7 @@ export class DeliveriesImportService {
       delivery_customer_id: customerId,
       amoeba_id: amoebaId,
       batch_date: batchDate,
-      manifest_ref: manifestRef,
+      manifest_ref: "speedaf-import",
       status: "in_progress",
       expected_count: 0,
       received_count: 0,
@@ -402,8 +387,7 @@ export class DeliveriesImportService {
     operatorId: string,
     counts: { assigned: number; delivered: number; failed: number; returned: number },
     actorPersonId: string,
-    exact = false,
-    contractRevenue: number | null = null
+    exact = false
   ) {
     const timestamp = this.now();
     // Import is authoritative for its own batch: it sets the full count set,
@@ -415,8 +399,8 @@ export class DeliveriesImportService {
     await this.db.exec(
       `INSERT INTO ops_delivery_assignments
         (assignment_id, batch_id, operator_id, assigned_count, delivered_count, failed_count,
-         returned_count, status, counts_source, contract_revenue_ngn, updated_by_person_id, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'customer_app_import',$9,$10,$11,$11)
+         returned_count, status, counts_source, updated_by_person_id, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'customer_app_import',$9,$10,$10)
        ON CONFLICT (batch_id, operator_id) DO UPDATE SET
         assigned_count = ${exact ? "EXCLUDED.assigned_count" : "GREATEST(EXCLUDED.assigned_count, ops_delivery_assignments.assigned_count)"},
         delivered_count = EXCLUDED.delivered_count,
@@ -424,7 +408,6 @@ export class DeliveriesImportService {
         returned_count = EXCLUDED.returned_count,
         status = EXCLUDED.status,
         counts_source = 'customer_app_import',
-        contract_revenue_ngn = EXCLUDED.contract_revenue_ngn,
         updated_by_person_id = EXCLUDED.updated_by_person_id,
         updated_at = EXCLUDED.updated_at`,
       [
@@ -432,7 +415,7 @@ export class DeliveriesImportService {
         Math.max(counts.assigned, counts.delivered + counts.failed + counts.returned),
         counts.delivered, counts.failed, counts.returned,
         counts.delivered + counts.failed + counts.returned >= counts.assigned ? "completed" : "out_for_delivery",
-        contractRevenue, actorPersonId, timestamp
+        actorPersonId, timestamp
       ]
     );
   }

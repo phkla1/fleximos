@@ -29,7 +29,6 @@ import { IntegrationStatusService } from "./integration-status.service.js";
 import { resolveJumiaSessionPath, sessionStatusFromFile, writeJumiaSession } from "./jumia-session.js";
 import { AttendanceService } from "./attendance.service.js";
 import { TopPerformerService } from "./top-performer.service.js";
-import { JumiaIngestService } from "./jumia-ingest.service.js";
 
 @Controller()
 export class OpsController {
@@ -44,8 +43,7 @@ export class OpsController {
     @Inject(AccommodationService) private readonly accommodation: AccommodationService,
     @Inject(BatchImportService) private readonly batchImport: BatchImportService,
     @Inject(BackfillService) private readonly backfill: BackfillService,
-    @Inject(TopPerformerService) private readonly topPerformer: TopPerformerService,
-    @Inject(JumiaIngestService) private readonly jumiaIngest: JumiaIngestService
+    @Inject(TopPerformerService) private readonly topPerformer: TopPerformerService
   ) {}
 
   private auth(req: Request) {
@@ -625,16 +623,6 @@ export class OpsController {
       } catch { /* leave ingest_triggered false; hourly schedule still pulls */ }
     }
     return { ok: true, configured: true, ingest_triggered, ...result.status };
-  }
-
-  @ApiTags("Status")
-  @ApiBearerAuth()
-  @ApiOperation({ summary: "One-time: convert stored Jumia history to the allocated delivery model (idempotent)" })
-  @Post("ops/v1/integrations/jumia/reconcile-history")
-  async jumiaReconcileHistory(@Req() req: Request) {
-    const actor = await this.auth(req);
-    this.identity.requireSystemAdmin(actor);
-    return this.jumiaIngest.reconcileHistory();
   }
 
   @ApiTags("Mileage")

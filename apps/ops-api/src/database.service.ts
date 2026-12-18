@@ -896,12 +896,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
       ALTER TABLE ops_delivery_assignments ADD COLUMN IF NOT EXISTS supervisor_confirmed_at TIMESTAMPTZ;
 
-      -- Actual company (contract) revenue for this operator's deliveries in the batch,
-      -- used when the customer's revenue is the partner's real per-stop/parcel fee rather
-      -- than a flat contract price (e.g. Jumia: variable stop fees). NULL => fall back to
-      -- delivered_count * customer.contract_price_ngn (Speedaf and manual batches).
-      ALTER TABLE ops_delivery_assignments ADD COLUMN IF NOT EXISTS contract_revenue_ngn NUMERIC(14, 2);
-
       CREATE TABLE IF NOT EXISTS ops_delivery_stops (
         stop_id TEXT PRIMARY KEY,
         batch_id TEXT NOT NULL REFERENCES ops_delivery_batches(batch_id),
