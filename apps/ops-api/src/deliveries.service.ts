@@ -865,22 +865,25 @@ export class DeliveriesService {
   // Per-amoeba contract/allocated rollup for P&L and manager/analytics.
   async amoebaDeliveryTotals(periodStart: string, periodEnd: string) {
     const rows = await this.db.many<any>(
-      `SELECT b.amoeba_id, b.batch_date, c.contract_price_ngn,
-        SUM(a.delivered_count) AS delivered_count
+      `SELECT b.amoeba_id, b.batch_date, b.delivery_customer_id,
+        SUM(a.delivered_count) AS delivered_count,
+        SUM(COALESCE(a.contract_revenue_ngn, a.delivered_count * c.contract_price_ngn)) AS contract_ngn
        FROM ops_delivery_assignments a
        JOIN ops_delivery_batches b ON b.batch_id = a.batch_id
        JOIN ops_delivery_customers c ON c.delivery_customer_id = b.delivery_customer_id
        WHERE b.batch_date BETWEEN $1 AND $2
-       GROUP BY b.amoeba_id, b.batch_date, c.contract_price_ngn`,
+       GROUP BY b.amoeba_id, b.batch_date, b.delivery_customer_id`,
       [periodStart, periodEnd]
     );
     const totals = new Map<string, { contract: number; allocated: number; delivered: number }>();
     for (const row of rows) {
       const date = this.dayKey(row.batch_date);
-      const allocated = await this.allocatedPriceFor(date);
+      // Contract revenue is the partner's actual fee when the source carries one
+      // (Jumia), else count * flat contract price (Speedaf/manual) — resolved in SQL.
+      const allocated = await this.allocatedPriceFor(date, "all", row.delivery_customer_id);
       const delivered = Number(row.delivered_count);
       const entry = totals.get(row.amoeba_id) || { contract: 0, allocated: 0, delivered: 0 };
-      entry.contract += delivered * Number(row.contract_price_ngn);
+      entry.contract += Number(row.contract_ngn);
       entry.allocated += delivered * allocated;
       entry.delivered += delivered;
       totals.set(row.amoeba_id, entry);
@@ -895,22 +898,25 @@ export class DeliveriesService {
   // the two surfaces reconcile. Only operators attributed on an assignment appear.
   async operatorDeliveryTotals(periodStart: string, periodEnd: string) {
     const rows = await this.db.many<any>(
-      `SELECT a.operator_id, b.batch_date, c.contract_price_ngn,
-        SUM(a.delivered_count) AS delivered_count
+      `SELECT a.operator_id, o.operator_class, b.batch_date, b.delivery_customer_id,
+        SUM(a.delivered_count) AS delivered_count,
+        SUM(COALESCE(a.contract_revenue_ngn, a.delivered_count * c.contract_price_ngn)) AS contract_ngn
        FROM ops_delivery_assignments a
        JOIN ops_delivery_batches b ON b.batch_id = a.batch_id
        JOIN ops_delivery_customers c ON c.delivery_customer_id = b.delivery_customer_id
+       JOIN ops_operators o ON o.operator_id = a.operator_id
        WHERE b.batch_date BETWEEN $1 AND $2 AND a.operator_id IS NOT NULL
-       GROUP BY a.operator_id, b.batch_date, c.contract_price_ngn`,
+       GROUP BY a.operator_id, o.operator_class, b.batch_date, b.delivery_customer_id`,
       [periodStart, periodEnd]
     );
     const totals = new Map<string, { operator_id: string; contract: number; allocated: number; delivered: number }>();
     for (const row of rows) {
       const date = this.dayKey(row.batch_date);
-      const allocated = await this.allocatedPriceFor(date);
+      const operatorClass = String(row.operator_class || "rider");
+      const allocated = await this.allocatedPriceFor(date, operatorClass, row.delivery_customer_id);
       const delivered = Number(row.delivered_count);
       const entry = totals.get(row.operator_id) || { operator_id: row.operator_id, contract: 0, allocated: 0, delivered: 0 };
-      entry.contract += delivered * Number(row.contract_price_ngn);
+      entry.contract += Number(row.contract_ngn);
       entry.allocated += delivered * allocated;
       entry.delivered += delivered;
       totals.set(row.operator_id, entry);

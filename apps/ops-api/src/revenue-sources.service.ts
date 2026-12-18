@@ -65,7 +65,12 @@ export class RevenueSourcesService {
     const platforms = (await this.ops.listPlatformAccounts()) as any[];
     const customers = (await this.deliveries.listCustomers()) as any[];
 
-    const platformRows = platforms.map((p) => {
+    const platformRows = platforms
+      // Jumia is a per-stop DELIVERY source: it is represented as a delivery
+      // customer (operators earn the allocated rate). Its platform-account row is
+      // retired and kept only as a data tag on the raw Jumia tables — hide it here.
+      .filter((p) => String(p.platform || "").toLowerCase() !== "jumia")
+      .map((p) => {
       const mode = p.integration_mode || "api";
       return {
         revenue_source_id: p.platform_account_id,
