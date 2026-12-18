@@ -47,8 +47,8 @@ el.dateTo.value = today;
 
 const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const money = (value) => `₦${Number(value || 0).toLocaleString()}`;
-const personName = (id) => state.people.find((item) => item.person_id === id)?.display_name || id;
-const amoebaName = (id) => state.amoebas.find((item) => item.amoeba_id === id)?.name || id;
+const personName = (id) => state.people.find((item) => item.person_id === id)?.display_name || id || "Unknown";
+const amoebaName = (id) => state.amoebas.find((item) => item.amoeba_id === id)?.name || id || "Unassigned";
 const expectedCashBasis = (basis) => basis === "cash_trip_revenue_share"
   ? "Derived from platform cash-trip share"
   : basis === "performance_report_import"
