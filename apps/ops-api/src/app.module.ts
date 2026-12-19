@@ -29,6 +29,7 @@ import { IntegrationStatusService } from "./integration-status.service.js";
 import { RevenueSourcesService } from "./revenue-sources.service.js";
 import { TopPerformerController } from "./top-performer.controller.js";
 import { TopPerformerService } from "./top-performer.service.js";
+import { TrainingService } from "./training.service.js";
 
 @Module({
   controllers: [OpsController, DepthController, DeliveriesController, FlexiPointsController, TopPerformerController],
@@ -56,6 +57,7 @@ import { TopPerformerService } from "./top-performer.service.js";
     IntegrationStatusService,
     RevenueSourcesService,
     TopPerformerService,
+    TrainingService,
     JobRunnerService,
     SchedulerService
   ]

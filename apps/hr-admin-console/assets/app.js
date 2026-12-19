@@ -34,6 +34,9 @@ const els = Object.fromEntries([
   "hospitalSearch", "hospitalTypeFilter", "hospitalInactiveToggle", "hospitalCount", "hospitalRows",
   "hospitalGeocodeBtn",
   "templatesConn", "templateForm", "templateRows",
+  "trainingConn", "trainingForm", "trainingRows", "trainingFormPreview",
+  "trainingPreviewWrap", "trainingPreviewTitle", "trainingPreviewClose", "trainingPreviewFrame",
+  "trainingReportConn", "trainingReportRows",
   "guarantorFileInput", "operatorClassField", "operatorClassHint"
 ].map((id) => [id, document.querySelector(`#${id}`)]));
 
@@ -552,6 +555,8 @@ async function refresh() {
   void loadFlexiPoints();
   void loadHospitals();
   void loadAttendance();
+  void loadTraining();
+  void loadTrainingReport();
 }
 
 /* ---------- Flexi Points programme (Ops API) ---------- */
@@ -1048,6 +1053,180 @@ els.templateRows?.addEventListener("click", async (event) => {
     await refresh();
   } catch (error) { setNotice(error.message || "Could not activate template.", true); }
 });
+
+/* ---------- Training videos (Ops API) ---------- */
+state.trainingVideos = [];
+state.trainingReport = [];
+let editingTraining = null;
+
+// Mirror the server's YouTube-id extraction so Preview works before saving.
+function extractYoutubeId(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return null;
+  if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+  const patterns = [/[?&]v=([A-Za-z0-9_-]{11})/, /youtu\.be\/([A-Za-z0-9_-]{11})/, /\/embed\/([A-Za-z0-9_-]{11})/, /\/shorts\/([A-Za-z0-9_-]{11})/, /\/live\/([A-Za-z0-9_-]{11})/];
+  for (const pattern of patterns) { const m = raw.match(pattern); if (m) return m[1]; }
+  return null;
+}
+const audienceLabel = (a) => ({ rider: "Riders", driver: "Drivers", both: "Both" }[a] || a);
+
+async function loadTraining() {
+  if (!els.trainingRows) return;
+  els.trainingConn.textContent = "Loading…";
+  try {
+    const result = await opsApi("/ops/v1/training-videos");
+    state.trainingVideos = result.data || [];
+    els.trainingConn.textContent = `${state.trainingVideos.length} video${state.trainingVideos.length === 1 ? "" : "s"}`;
+    els.trainingConn.classList.remove("error");
+  } catch {
+    state.trainingVideos = [];
+    els.trainingConn.textContent = "Ops API unavailable";
+    els.trainingConn.classList.add("error");
+  }
+  renderTraining();
+}
+
+function renderTraining() {
+  if (!els.trainingRows) return;
+  const rows = state.trainingVideos;
+  els.trainingRows.innerHTML = rows.length ? rows.map((v) => {
+    if (editingTraining === v.training_video_id) {
+      return `<tr data-training-row="${escapeHtml(v.training_video_id)}">
+        <td><input data-tfield="display_order" type="number" min="0" value="${escapeHtml(String(v.display_order))}" style="width:64px" /></td>
+        <td><input data-tfield="title" value="${escapeHtml(v.title)}" style="width:100%" />
+          <input data-tfield="youtube_url" value="${escapeHtml(v.youtube_video_id)}" placeholder="YouTube link or id" style="width:100%;margin-top:6px" /></td>
+        <td><select data-tfield="audience">${["both", "rider", "driver"].map((a) => `<option value="${a}"${a === v.audience ? " selected" : ""}>${audienceLabel(a)}</option>`).join("")}</select></td>
+        <td><label class="inline-check"><input data-tfield="required" type="checkbox"${v.required ? " checked" : ""} /> Required</label></td>
+        <td class="actions-col">
+          <button class="primary" data-training-save="${escapeHtml(v.training_video_id)}">Save</button>
+          <button class="ghost" data-training-cancel="1">Cancel</button>
+        </td></tr>`;
+    }
+    return `<tr>
+      <td>${escapeHtml(String(v.display_order))}</td>
+      <td><strong>${escapeHtml(v.title)}</strong></td>
+      <td>${escapeHtml(audienceLabel(v.audience))}</td>
+      <td>${v.required ? '<span class="pill ok">Required</span>' : '<span class="pill">Optional</span>'}</td>
+      <td class="actions-col">
+        <button class="ghost" data-training-preview="${escapeHtml(v.youtube_video_id)}" data-training-title="${escapeHtml(v.title)}">Preview</button>
+        <button class="ghost" data-training-edit="${escapeHtml(v.training_video_id)}">Edit</button>
+        <button class="linklike danger-text" data-training-delete="${escapeHtml(v.training_video_id)}">Remove</button>
+      </td></tr>`;
+  }).join("") : '<tr><td colspan="5" class="subtle">No training videos yet. The gate stays off until you add a required video.</td></tr>';
+}
+
+function showTrainingPreview(youtubeId, title) {
+  if (!youtubeId) { setNotice("That doesn't look like a valid YouTube link or id.", true); return; }
+  els.trainingPreviewTitle.textContent = title ? `Preview — ${title}` : "Preview";
+  els.trainingPreviewFrame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?rel=0&modestbranding=1`;
+  els.trainingPreviewWrap.hidden = false;
+  els.trainingPreviewWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function closeTrainingPreview() {
+  els.trainingPreviewFrame.src = "";
+  els.trainingPreviewWrap.hidden = true;
+}
+
+els.trainingForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const values = formData(els.trainingForm);
+  const payload = {
+    youtube_url: values.youtube_url,
+    title: values.title,
+    audience: values.audience || "both",
+    required: els.trainingForm.elements.required.checked,
+    display_order: values.display_order === "" || values.display_order == null ? null : Number(values.display_order)
+  };
+  try {
+    await opsApi("/ops/v1/training-videos", {
+      method: "POST", headers: { "Idempotency-Key": idempotencyKey("training-video") },
+      body: JSON.stringify(payload)
+    });
+    els.trainingForm.reset();
+    closeTrainingPreview();
+    setNotice("Training video added — it's live now.");
+    await loadTraining();
+  } catch (error) { setNotice(error.message || "Could not add the video.", true); }
+});
+
+els.trainingFormPreview?.addEventListener("click", () => {
+  const url = els.trainingForm.elements.youtube_url.value;
+  showTrainingPreview(extractYoutubeId(url), els.trainingForm.elements.title.value);
+});
+els.trainingPreviewClose?.addEventListener("click", closeTrainingPreview);
+
+els.trainingRows?.addEventListener("click", async (event) => {
+  const previewBtn = event.target.closest("[data-training-preview]");
+  if (previewBtn) { showTrainingPreview(previewBtn.dataset.trainingPreview, previewBtn.dataset.trainingTitle); return; }
+  const editBtn = event.target.closest("[data-training-edit]");
+  if (editBtn) { editingTraining = editBtn.dataset.trainingEdit; renderTraining(); return; }
+  const cancelBtn = event.target.closest("[data-training-cancel]");
+  if (cancelBtn) { editingTraining = null; renderTraining(); return; }
+  const saveBtn = event.target.closest("[data-training-save]");
+  if (saveBtn) {
+    const row = saveBtn.closest("[data-training-row]");
+    const field = (name) => row.querySelector(`[data-tfield="${name}"]`);
+    const payload = {
+      title: field("title").value,
+      youtube_url: field("youtube_url").value,
+      audience: field("audience").value,
+      required: field("required").checked,
+      display_order: Number(field("display_order").value)
+    };
+    try {
+      await opsApi(`/ops/v1/training-videos/${encodeURIComponent(saveBtn.dataset.trainingSave)}`, {
+        method: "PATCH", headers: { "Idempotency-Key": idempotencyKey("training-video-edit") },
+        body: JSON.stringify(payload)
+      });
+      editingTraining = null;
+      setNotice("Training video updated.");
+      await loadTraining();
+    } catch (error) { setNotice(error.message || "Could not save the video.", true); }
+    return;
+  }
+  const deleteBtn = event.target.closest("[data-training-delete]");
+  if (deleteBtn) {
+    const video = state.trainingVideos.find((v) => v.training_video_id === deleteBtn.dataset.trainingDelete);
+    if (!window.confirm(`Remove "${video?.title || "this video"}" from the training gate? Operators' completion history is kept.`)) return;
+    try {
+      await opsApi(`/ops/v1/training-videos/${encodeURIComponent(deleteBtn.dataset.trainingDelete)}`, {
+        method: "DELETE", headers: { "Idempotency-Key": idempotencyKey("training-video-del") }
+      });
+      setNotice("Training video removed.");
+      await loadTraining();
+    } catch (error) { setNotice(error.message || "Could not remove the video.", true); }
+  }
+});
+
+async function loadTrainingReport() {
+  if (!els.trainingReportRows) return;
+  els.trainingReportConn.textContent = "Loading…";
+  try {
+    const result = await opsApi("/ops/v1/training/report");
+    state.trainingReport = result.data || [];
+    els.trainingReportConn.textContent = `${state.trainingReport.length} operator${state.trainingReport.length === 1 ? "" : "s"}`;
+    els.trainingReportConn.classList.remove("error");
+  } catch {
+    state.trainingReport = [];
+    els.trainingReportConn.textContent = "Ops API unavailable";
+    els.trainingReportConn.classList.add("error");
+  }
+  renderTrainingReport();
+}
+
+function renderTrainingReport() {
+  if (!els.trainingReportRows) return;
+  const statusPillFor = (s) => ({ complete: '<span class="pill ok">Complete</span>', in_progress: '<span class="pill">In progress</span>', not_started: '<span class="pill bad">Not started</span>', exempt: '<span class="pill muted">Exempt</span>' }[s] || escapeHtml(s));
+  const rows = state.trainingReport;
+  els.trainingReportRows.innerHTML = rows.length ? rows.map((r) => `
+    <tr>
+      <td><strong>${escapeHtml(personName(r.person_id))}</strong></td>
+      <td>${escapeHtml(audienceLabel(r.operator_class))}</td>
+      <td>${escapeHtml(amoebaName(r.amoeba_id) || r.amoeba_id || "—")}</td>
+      <td>${r.required_done}/${r.required_total}</td>
+      <td>${statusPillFor(r.status)}</td>
+    </tr>`).join("") : '<tr><td colspan="5" class="subtle">No operators in scope.</td></tr>';
+}
 
 /* ---------- guarantor PDF on the person (ops-api doc store) ---------- */
 let pendingGuarantorPerson = null;

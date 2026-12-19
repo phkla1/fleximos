@@ -15,7 +15,9 @@ const ids = [
   "failDialog", "failContext", "failReason", "failNote", "checkinCard",
   "pointsBalanceChip", "pointsBalance", "pointsRemaining", "pointsToday",
   "pointsBikeNote", "pointsMilestones", "pointsWeek", "pointsDispute",
-  "gateView", "gateName", "gateBody", "gateLogout"
+  "gateView", "gateName", "gateBody", "gateLogout",
+  "trainingView", "trainingProgress", "trainingNowPlaying", "trainingNotice", "trainingLogout",
+  "learnList", "learnNowPlaying", "learnPlayerWrap"
 ];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 let token = localStorage.getItem(storageKey);
@@ -131,6 +133,8 @@ function showLogin(message = "") {
   localStorage.removeItem(refreshKey);
   el.appView.hidden = true;
   if (el.gateView) el.gateView.hidden = true;
+  if (el.trainingView) el.trainingView.hidden = true;
+  teardownTrainingPlayer();
   el.loginView.hidden = false;
   el.loginNotice.textContent = message;
 }
@@ -193,13 +197,175 @@ function renderContractAccept(contract) {
   });
 }
 
+/* ---------- training gate (first login) ----------
+   On first login — after the contract gate — a new operator must watch the
+   training videos configured for their class before the working app unlocks.
+   Riders and drivers get different sets. Videos play through the YouTube IFrame
+   Player API on the privacy (youtube-nocookie) host; the link is never shown, so
+   it isn't casually shared (deterrence, not a hard lock). Each video is marked
+   complete server-side on the player's "ended" event. */
+
+let ytApiPromise = null;
+const ytPlayers = { gate: null, learn: null };
+const trainingState = { outstanding: [], index: 0 };
+
+// Load the IFrame Player API once; resolves when window.YT is ready.
+function ensureYouTubeApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve, reject) => {
+    const previous = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof previous === "function") { try { previous(); } catch { /* ignore */ } }
+      resolve();
+    };
+    const script = document.createElement("script");
+    script.src = "https://www.youtube.com/iframe_api";
+    script.onerror = () => { ytApiPromise = null; reject(new Error("Could not load the video player.")); };
+    document.head.appendChild(script);
+  });
+  return ytApiPromise;
+}
+
+// Create a stripped-down player inside a host element and call onEnded when the
+// video finishes. host gets a fresh inner node each time so players recreate cleanly.
+function mountPlayer(slot, hostId, videoId, onEnded) {
+  destroyPlayer(slot);
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.innerHTML = "";
+  const target = document.createElement("div");
+  host.appendChild(target);
+  ytPlayers[slot] = new window.YT.Player(target, {
+    width: "100%",
+    videoId,
+    host: "https://www.youtube-nocookie.com",
+    playerVars: { rel: 0, modestbranding: 1, controls: 1, playsinline: 1, iv_load_policy: 3, fs: 1 },
+    events: {
+      onStateChange: (event) => { if (event.data === window.YT.PlayerState.ENDED && typeof onEnded === "function") onEnded(); }
+    }
+  });
+}
+
+function destroyPlayer(slot) {
+  const player = ytPlayers[slot];
+  if (player && typeof player.destroy === "function") { try { player.destroy(); } catch { /* ignore */ } }
+  ytPlayers[slot] = null;
+}
+
+function teardownTrainingPlayer() {
+  destroyPlayer("gate");
+  destroyPlayer("learn");
+}
+
+function showTraining(gate, profile) {
+  el.loginView.hidden = true;
+  if (el.gateView) el.gateView.hidden = true;
+  el.appView.hidden = true;
+  el.trainingView.hidden = false;
+  el.trainingNotice.textContent = "";
+  el.trainingNotice.classList.remove("error");
+  trainingState.outstanding = Array.isArray(gate.outstanding) ? gate.outstanding : [];
+  trainingState.index = 0;
+  renderTrainingProgress();
+  ensureYouTubeApi().then(playTrainingCurrent).catch((error) => {
+    el.trainingNotice.textContent = `${error.message} Check your connection and try again.`;
+    el.trainingNotice.classList.add("error");
+  });
+}
+
+function renderTrainingProgress() {
+  el.trainingProgress.innerHTML = trainingState.outstanding.map((item, index) => {
+    const mark = index < trainingState.index ? "✓" : index === trainingState.index ? "▶" : (index + 1);
+    const cls = index < trainingState.index ? "done" : index === trainingState.index ? "current" : "pending";
+    return `<li class="training-step ${cls}"><span class="training-step-mark">${mark}</span>${escapeHtml(item.title)}</li>`;
+  }).join("");
+}
+
+function playTrainingCurrent() {
+  const item = trainingState.outstanding[trainingState.index];
+  if (!item) return finishTraining();
+  el.trainingNowPlaying.textContent = `Now playing: ${item.title}`;
+  renderTrainingProgress();
+  mountPlayer("gate", "trainingPlayer", item.youtube_video_id, onTrainingEnded);
+}
+
+async function onTrainingEnded() {
+  const item = trainingState.outstanding[trainingState.index];
+  if (!item) return;
+  try {
+    const gate = await api(opsBase, `/ops/v1/operator/training/${encodeURIComponent(item.training_video_id)}/complete`, {
+      method: "POST", headers: { "Idempotency-Key": idempotencyKey("training-complete") }
+    });
+    trainingState.index += 1;
+    renderTrainingProgress();
+    if (gate && gate.cleared) return finishTraining();
+    playTrainingCurrent();
+  } catch (error) {
+    el.trainingNotice.textContent = error.message;
+    el.trainingNotice.classList.add("error");
+  }
+}
+
+async function finishTraining() {
+  teardownTrainingPlayer();
+  el.trainingNowPlaying.textContent = "";
+  el.trainingNotice.textContent = "All done — thank you! Loading your app…";
+  el.trainingNotice.classList.remove("error");
+  await load();
+}
+
+el.trainingLogout?.addEventListener("click", () => showLogin("Signed out."));
+
+/* ---------- Learn tab (rewatch) ---------- */
+
+function renderLearn(training) {
+  const videos = (training && training.videos) || [];
+  el.learnList.innerHTML = videos.length
+    ? videos.map((video) => `
+      <div class="card-row learn-row">
+        <div class="learn-meta"><strong>${escapeHtml(video.title)}</strong>
+          ${video.completed_at ? '<span class="learn-tag done">✓ watched</span>' : (video.required ? '<span class="learn-tag req">required</span>' : '<span class="learn-tag">optional</span>')}
+        </div>
+        <button type="button" class="ghost" data-learn-play="${escapeHtml(video.training_video_id)}" data-learn-yt="${escapeHtml(video.youtube_video_id)}">▶ Watch</button>
+      </div>`).join("")
+    : '<div class="empty">No training videos yet.</div>';
+}
+
+function stopLearnPlayer() {
+  destroyPlayer("learn");
+  if (el.learnPlayerWrap) el.learnPlayerWrap.hidden = true;
+  if (el.learnNowPlaying) el.learnNowPlaying.textContent = "";
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-learn-play]");
+  if (!button) return;
+  const videoId = button.dataset.learnYt;
+  const trainingVideoId = button.dataset.learnPlay;
+  const title = button.closest(".learn-row")?.querySelector("strong")?.textContent || "";
+  el.learnNowPlaying.textContent = title ? `Now playing: ${title}` : "";
+  el.learnPlayerWrap.hidden = false;
+  ensureYouTubeApi().then(() => {
+    // Rewatching still records completion (idempotent) — handy for optional videos.
+    mountPlayer("learn", "learnPlayer", videoId, () => {
+      api(opsBase, `/ops/v1/operator/training/${encodeURIComponent(trainingVideoId)}/complete`, {
+        method: "POST", headers: { "Idempotency-Key": idempotencyKey("training-rewatch") }
+      }).catch(() => { /* best effort */ });
+    });
+    el.learnPlayerWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }).catch(() => { el.learnNowPlaying.textContent = "Couldn't load the video player."; });
+});
+
 /* ---------- tabs ---------- */
 
-const TABS = ["dispatch", "today", "alerts", "rank", "points", "report"];
+const TABS = ["dispatch", "today", "alerts", "rank", "points", "learn", "report"];
 function activateTab(name) {
   const tab = TABS.includes(name) ? name : "today";
   document.querySelectorAll(".tab-panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.tab === tab));
   document.querySelectorAll("[data-tab-link]").forEach((link) => link.classList.toggle("active", link.dataset.tabLink === tab));
+  // Stop any rewatch video when leaving the Learn tab.
+  if (tab !== "learn") stopLearnPlayer();
   window.scrollTo({ top: 0 });
 }
 window.addEventListener("hashchange", () => activateTab(location.hash.slice(1)));
@@ -445,6 +611,12 @@ async function load() {
   if (contract.gate && contract.gate.state !== "active") {
     return showGate(contract, profile);
   }
+  // Training gate: a new operator watches their class's required videos on first
+  // login before the working app unlocks. Grandfathered/already-cleared operators
+  // pass straight through. A gate lookup failure must never lock a working
+  // operator out, so treat an error as cleared.
+  const trainingGate = await api(opsBase, "/ops/v1/operator/training/gate").catch(() => ({ cleared: true }));
+  if (!trainingGate.cleared) return showTraining(trainingGate, profile);
   // Resolve THIS person's own operator record (created at approval; works even if they
   // are also a supervisor, whose data scope would otherwise return their people).
   const operator = (await api(opsBase, "/ops/v1/operators/me")).data;
@@ -612,9 +784,11 @@ async function load() {
 
   renderTimeline();
   renderPoints(pointsSummary);
+  api(opsBase, "/ops/v1/operator/training").then(renderLearn).catch(() => renderLearn({ videos: [] }));
 
   el.loginView.hidden = true;
   el.loginNotice.textContent = "";
+  el.trainingView.hidden = true;
   el.appView.hidden = false;
   el.connectionStatus.textContent = "Connected";
   appMessage(`Updated ${timeOf(new Date())}`);

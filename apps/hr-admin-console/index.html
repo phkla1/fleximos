@@ -29,6 +29,8 @@
           <a href="#attendance"><span class="nav-ic">⏰</span>Attendance</a>
           <p class="nav-group">Onboarding</p>
           <a href="#contract-templates"><span class="nav-ic">📄</span>Contract templates</a>
+          <a href="#training-videos"><span class="nav-ic">🎓</span>Training videos</a>
+          <a href="#training-report"><span class="nav-ic">📊</span>Training report</a>
           <p class="nav-group">Benefits</p>
           <a href="#hmo-facilities"><span class="nav-ic">🏥</span>HMO facilities</a>
           <p class="nav-group">System</p>
@@ -423,6 +425,54 @@
             <table>
               <thead><tr><th>Class</th><th>Version</th><th>Title</th><th>Status</th><th>Effective</th><th class="actions-col">Action</th></tr></thead>
               <tbody id="templateRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="training-videos" class="panel view">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Onboarding</p><h2>Training videos</h2></div>
+            <span id="trainingConn" class="subtle"></span>
+          </div>
+          <p class="panel-intro">Videos a newly-onboarded operator must watch on first login before the app unlocks. Riders and drivers can be given different sets. Paste a YouTube link — the id is stored privately and is never shown to operators as a shareable link (deterrence, not a hard lock). A video is <strong>live as soon as you save it</strong>; remove it to take it out of the gate, or make it optional so it no longer blocks. Operators already working are not retro-gated.</p>
+          <details class="create">
+            <summary>+ Add a training video</summary>
+            <form id="trainingForm" class="create-form">
+              <label>YouTube link<input name="youtube_url" required placeholder="https://youtu.be/…  or the 11-character id" /></label>
+              <label>Title<input name="title" required placeholder="Welcome &amp; safety basics" /></label>
+              <label>Audience
+                <select name="audience"><option value="both">Both</option><option value="rider">Riders</option><option value="driver">Drivers</option></select>
+              </label>
+              <label>Order<input name="display_order" type="number" min="0" placeholder="auto" /></label>
+              <label class="inline-check"><input type="checkbox" name="required" checked /> Required (blocks the gate)</label>
+              <div class="form-actions">
+                <button type="submit">Add video</button>
+                <button type="button" id="trainingFormPreview" class="ghost">Preview</button>
+              </div>
+            </form>
+          </details>
+          <div id="trainingPreviewWrap" class="training-preview" hidden>
+            <div class="training-preview-head"><strong id="trainingPreviewTitle">Preview</strong><button type="button" id="trainingPreviewClose" class="linklike">Close</button></div>
+            <div class="training-preview-frame"><iframe id="trainingPreviewFrame" allow="encrypted-media" allowfullscreen referrerpolicy="origin"></iframe></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Order</th><th>Title</th><th>Audience</th><th>Required</th><th class="actions-col">Actions</th></tr></thead>
+              <tbody id="trainingRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="training-report" class="panel view">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Onboarding</p><h2>Training completion</h2></div>
+            <span id="trainingReportConn" class="subtle"></span>
+          </div>
+          <p class="panel-intro">Who has watched their training. Supervisors see their own teams; HR sees everyone.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Operator</th><th>Role</th><th>Amoeba</th><th>Progress</th><th>Status</th></tr></thead>
+              <tbody id="trainingReportRows"></tbody>
             </table>
           </div>
         </section>

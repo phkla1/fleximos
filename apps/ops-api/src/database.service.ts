@@ -1389,6 +1389,50 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         created_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL
       );
+
+      -- Training gate: HR-managed videos a newly-onboarded operator must watch on
+      -- first login before the working app unlocks. Riders and drivers watch
+      -- different sets (audience). The YouTube id is held here, server-side; it is
+      -- only ever returned to the authenticated operator who must watch it and is
+      -- never rendered as a shareable link (deterrence, not a hard access lock).
+      CREATE TABLE IF NOT EXISTS ops_training_videos (
+        training_video_id TEXT PRIMARY KEY,
+        youtube_video_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        audience TEXT NOT NULL DEFAULT 'both',   -- rider | driver | both
+        display_order INTEGER NOT NULL DEFAULT 0,
+        required BOOLEAN NOT NULL DEFAULT TRUE,
+        created_by_person_id TEXT,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_training_videos_audience
+        ON ops_training_videos (audience, display_order);
+
+      -- Completion, keyed to the operator record so it persists as ramp-up history.
+      -- One row per (operator, video); completed_at is null until the player reports
+      -- the video ended.
+      CREATE TABLE IF NOT EXISTS ops_operator_training (
+        operator_id TEXT NOT NULL REFERENCES ops_operators(operator_id),
+        training_video_id TEXT NOT NULL,
+        started_at TIMESTAMPTZ,
+        completed_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (operator_id, training_video_id)
+      );
+
+      -- Once an operator first clears the gate (watched everything required at that
+      -- moment, or logged in with nothing required) we stamp this. It is then never
+      -- re-gated, so videos HR adds later do not retro-block an operator already
+      -- working. Grandfathering at launch sets it for every pre-existing operator.
+      ALTER TABLE ops_operators
+        ADD COLUMN IF NOT EXISTS training_gate_cleared_at TIMESTAMPTZ;
+
+      -- One-time marker so the launch grandfather backfill runs exactly once.
+      CREATE TABLE IF NOT EXISTS ops_training_settings (
+        singleton BOOLEAN PRIMARY KEY DEFAULT TRUE,
+        grandfathered_at TIMESTAMPTZ
+      );
     `);
 
     await this.seed();
@@ -1398,6 +1442,28 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     await this.seedFlexiPointsConfig();
     await this.seedFleetPolicy();
     await this.seedAllocatedPrice();
+    await this.seedTrainingGrandfather();
+  }
+
+  // Grandfather every operator that exists when the training gate ships: they are
+  // marked cleared so they never hit the gate (decision: first-login-only, no
+  // retro-gating). Guarded by a one-row marker so it runs exactly once — operators
+  // created after launch keep a null clearance and must pass the gate.
+  private async seedTrainingGrandfather() {
+    const marker = await this.one<{ grandfathered_at: string | null }>(
+      "SELECT grandfathered_at FROM ops_training_settings WHERE singleton = TRUE"
+    );
+    if (marker?.grandfathered_at) return;
+    const now = new Date().toISOString();
+    await this.exec(
+      "UPDATE ops_operators SET training_gate_cleared_at = $1 WHERE training_gate_cleared_at IS NULL",
+      [now]
+    );
+    await this.exec(
+      `INSERT INTO ops_training_settings (singleton, grandfathered_at) VALUES (TRUE, $1)
+       ON CONFLICT (singleton) DO UPDATE SET grandfathered_at = EXCLUDED.grandfathered_at`,
+      [now]
+    );
   }
 
   async onModuleDestroy() {

@@ -342,3 +342,21 @@ dialog::backdrop { background: rgba(14, 34, 28, .45); backdrop-filter: blur(2px)
 /* On-time attendance: month-to-date on-time % on the check-in card */
 .checkin-ontime-month { display: block; margin-top: 6px; font-size: 12.5px; opacity: 0.85; }
 .checkin-ontime-month strong { font-weight: 700; }
+
+/* ---------- Training gate + Learn tab ---------- */
+.training-card { max-width: 640px; }
+.training-progress { list-style: none; margin: 14px 0 6px; padding: 0; display: grid; gap: 8px; }
+.training-step { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 11px; background: #fff; font-size: 14px; }
+.training-step-mark { flex: 0 0 auto; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 999px; border: 2px solid var(--line); font-weight: 900; font-size: 12px; color: var(--green-dark); }
+.training-step.done { color: var(--muted); }
+.training-step.done .training-step-mark { background: var(--green, #157a5c); border-color: var(--green, #157a5c); color: #fff; }
+.training-step.current { border-color: var(--green, #157a5c); box-shadow: 0 0 0 2px rgba(21,122,92,0.12); font-weight: 700; }
+.training-step.pending { opacity: 0.7; }
+.training-now { margin: 12px 0 6px; font-size: 13px; font-weight: 700; color: var(--green-dark); }
+.training-player-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; margin: 6px 0 2px; }
+.training-player-wrap iframe, .training-player-wrap > div { position: absolute; inset: 0; width: 100% !important; height: 100% !important; border: 0; }
+.learn-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.learn-meta { display: flex; flex-direction: column; gap: 3px; }
+.learn-tag { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.learn-tag.req { color: #8a5a00; }
+.learn-tag.done { color: var(--green, #157a5c); }

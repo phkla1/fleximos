@@ -30,6 +30,7 @@ import { resolveJumiaSessionPath, sessionStatusFromFile, writeJumiaSession } fro
 import { AttendanceService } from "./attendance.service.js";
 import { TopPerformerService } from "./top-performer.service.js";
 import { JumiaIngestService } from "./jumia-ingest.service.js";
+import { TrainingService } from "./training.service.js";
 
 @Controller()
 export class OpsController {
@@ -45,7 +46,8 @@ export class OpsController {
     @Inject(BatchImportService) private readonly batchImport: BatchImportService,
     @Inject(BackfillService) private readonly backfill: BackfillService,
     @Inject(TopPerformerService) private readonly topPerformer: TopPerformerService,
-    @Inject(JumiaIngestService) private readonly jumiaIngest: JumiaIngestService
+    @Inject(JumiaIngestService) private readonly jumiaIngest: JumiaIngestService,
+    @Inject(TrainingService) private readonly training: TrainingService
   ) {}
 
   private auth(req: Request) {
@@ -1787,6 +1789,98 @@ export class OpsController {
       { date_from: dateFrom, date_to: dateTo, amoeba_id: amoebaId },
       this.identity.dataScope(actor)
     );
+  }
+
+  /* ---------------- Operator training gate ---------------- */
+
+  // The signed-in operator's own training videos (gate screen + rewatch), in order,
+  // with their completion state. The YouTube id is returned only here, to the
+  // authenticated operator who must watch it — never as a shareable link.
+  @ApiTags("Operator training")
+  @ApiBearerAuth()
+  @Get("ops/v1/operator/training")
+  async operatorTraining(@Req() req: Request) {
+    const actor = await this.auth(req);
+    return this.training.operatorTraining(actor.person_id);
+  }
+
+  // Gate decision for the PWA at login: whether the working app is unlocked.
+  @ApiTags("Operator training")
+  @ApiBearerAuth()
+  @Get("ops/v1/operator/training/gate")
+  async operatorTrainingGate(@Req() req: Request) {
+    const actor = await this.auth(req);
+    return this.training.gateState(actor.person_id);
+  }
+
+  @ApiTags("Operator training")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Operator marks a training video complete (player 'ended')" })
+  @HttpCode(HttpStatus.OK)
+  @Post("ops/v1/operator/training/:trainingVideoId/complete")
+  async completeTraining(
+    @Req() req: Request,
+    @Param("trainingVideoId") trainingVideoId: string,
+    @Headers("idempotency-key") rawKey: string | undefined
+  ) {
+    const actor = await this.auth(req);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.training.completeVideo(actor.person_id, trainingVideoId));
+  }
+
+  // HR config (system-admin): the class→video configuration.
+  @ApiTags("Training videos")
+  @ApiBearerAuth()
+  @Get("ops/v1/training-videos")
+  async listTrainingVideos(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return { data: await this.training.listVideos() };
+  }
+
+  @ApiTags("Training videos")
+  @ApiBearerAuth()
+  @Post("ops/v1/training-videos")
+  async createTrainingVideo(
+    @Req() req: Request,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.CREATED, () => this.training.createVideo(body, actor.person_id));
+  }
+
+  @ApiTags("Training videos")
+  @ApiBearerAuth()
+  @Patch("ops/v1/training-videos/:trainingVideoId")
+  async updateTrainingVideo(
+    @Req() req: Request,
+    @Param("trainingVideoId") trainingVideoId: string,
+    @Headers("idempotency-key") rawKey: string | undefined,
+    @Body() body: Record<string, unknown>
+  ) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.mutate(this.key(rawKey), HttpStatus.OK, () => this.training.updateVideo(trainingVideoId, body, actor.person_id));
+  }
+
+  @ApiTags("Training videos")
+  @ApiBearerAuth()
+  @Delete("ops/v1/training-videos/:trainingVideoId")
+  async deleteTrainingVideo(@Req() req: Request, @Param("trainingVideoId") trainingVideoId: string) {
+    const actor = await this.auth(req);
+    this.identity.requireSystemAdmin(actor);
+    return this.training.deleteVideo(trainingVideoId, actor.person_id);
+  }
+
+  // Completion report — HR (unrestricted) and supervisors (scoped to their teams).
+  @ApiTags("Training videos")
+  @ApiBearerAuth()
+  @Get("ops/v1/training/report")
+  async trainingReport(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireSupervisor(actor);
+    return this.training.report(this.identity.dataScope(actor));
   }
 
   @ApiTags("Audit")
