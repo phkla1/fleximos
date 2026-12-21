@@ -9,7 +9,7 @@ const state = {
   operatingDate: null
 };
 const ids = [
-  "connectionText", "dateFrom", "dateTo", "activeCount", "liveCount", "liveContext", "revenueTotal", "expectedContext",
+  "connectionText", "dateFrom", "dateTo", "activeCount", "liveCount", "checkedInCount", "liveContext", "revenueTotal", "expectedContext",
   "grossPnl", "pnlContext", "escalationCount", "escalationContext", "notice", "updatedLabel", "teamPortfolio",
   "escalationSummary", "escalationList", "incidentList", "fleetFollowups",
   "pnlRangeLabel", "pnlTotals", "pnlList", "fuelOverspendList", "expenseForm", "expenseList",
@@ -87,11 +87,16 @@ function downloadCsv(filename, rows) {
 }
 
 function renderPortfolio() {
+  // "Active today" = seen working on a platform feed today (not offline / not seen).
   const live = state.board.filter((item) => !["offline", "not_seen_today"].includes(item.current_status)).length;
+  // "Checked in" = a supervisor approved their attendance check-in today — a
+  // separate signal from platform activity (see team-board checked_in).
+  const checkedIn = state.board.filter((item) => item.checked_in).length;
   const revenue = state.board.reduce((sum, item) => sum + Number(item.net_earnings_ngn || 0), 0);
   const expected = state.board.reduce((sum, item) => sum + Number(item.expected_revenue_ngn || 0), 0);
   el.activeCount.textContent = state.board.length;
   el.liveCount.textContent = live;
+  el.checkedInCount.textContent = checkedIn;
   el.revenueTotal.textContent = money(revenue);
   el.expectedContext.textContent = expected ? `vs ${money(expected)} expected` : "";
   el.updatedLabel.textContent = `Updated ${new Date().toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" })}`;

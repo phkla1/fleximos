@@ -3110,7 +3110,8 @@ export class OpsService {
         d.last_seen_at,
         COALESCE(d.current_status, 'not_seen_today') AS current_status,
         COALESCE(d.platforms, '[]') AS platforms,
-        COALESCE(a.open_alerts, 0) AS open_alerts
+        COALESCE(a.open_alerts, 0) AS open_alerts,
+        COALESCE(ci.checked_in, FALSE) AS checked_in
        FROM ops_operators o
        LEFT JOIN ops_vehicles v ON v.vehicle_id = o.vehicle_id
        LEFT JOIN (
@@ -3141,6 +3142,11 @@ export class OpsService {
          WHERE alert_date BETWEEN $1 AND $2 AND resolution_status IN ('open', 'escalated')
          GROUP BY operator_id
        ) a ON a.operator_id = o.operator_id
+       LEFT JOIN (
+         SELECT operator_id, TRUE AS checked_in
+         FROM ops_operator_checkins
+         WHERE status = 'approved' AND check_in_date = $2
+       ) ci ON ci.operator_id = o.operator_id
        WHERE ${clauses.join(" AND ")}
        ORDER BY COALESCE(a.open_alerts, 0) DESC, COALESCE(d.ride_revenue_ngn, 0) ASC`,
       params
