@@ -1776,6 +1776,37 @@ test("operator check-in geofences against Sites and requires supervisor approval
   assert.ok(!singleDay.body.data.some((row) => row.checkin_id === inside.body.checkin_id), "the range excludes days outside it");
 });
 
+test("rejects a check-in for an operator with no amoeba instead of crashing on the NOT NULL column", async () => {
+  // Regression: an operator onboarded unassigned (null amoeba_id) filing a check-in
+  // used to write a null into the NOT NULL amoeba_id column and surface as a 500.
+  // It must now be a clear 400 that explains the operator needs a team first.
+  const phone = "+2347000000084";
+  const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "checkin-noamoeba-person" },
+    body: JSON.stringify({ display_name: "Unassigned Operator", phone, ...completePerson(phone) })
+  }).then((r) => r.json());
+  await fetch(`${foundationBaseUrl}/identity/v1/users`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "checkin-noamoeba-user" },
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active", operator_class: "driver" })
+  });
+  const operator = await request("/ops/v1/operators", {
+    method: "POST",
+    headers: { "Idempotency-Key": "checkin-noamoeba-operator" },
+    body: JSON.stringify({ person_id: person.person_id, operator_type: "driver", operator_status: "active" })
+  });
+  assert.equal(operator.body.amoeba_id, null, "operator is onboarded unassigned (null amoeba)");
+
+  const checkin = await request("/ops/v1/checkins", {
+    method: "POST",
+    headers: { "Idempotency-Key": "checkin-noamoeba-attempt" },
+    body: JSON.stringify({ operator_id: operator.body.operator_id, check_in_date: "2026-06-20" })
+  });
+  assert.equal(checkin.response.status, 400, "unassigned check-in is a clean 400, not a 500");
+  assert.match(checkin.body.message, /assigned|amoeba|team/i, "message explains the operator needs an amoeba");
+});
+
 test("a rejected check-in can be re-requested and reaches the supervisor again", async () => {
   const operators = await request("/ops/v1/operators");
   const operator = operators.body.data.find((row) => row.operator_status === "active" && row.amoeba_id === "amoeba_island");

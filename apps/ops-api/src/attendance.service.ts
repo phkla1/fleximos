@@ -128,6 +128,17 @@ export class AttendanceService {
       operator = await this.operatorForPerson(actorPersonId);
     }
     if (!operator) throw new NotFoundException("No active operator record is linked to this request.");
+    // An operator can be onboarded unassigned (null amoeba_id). A check-in is
+    // amoeba-scoped — it has no supervisor to approve it and nothing to scope its
+    // attendance against — so block it with a clear message instead of letting the
+    // null hit the NOT NULL amoeba_id column and surface as a 500.
+    if (!operator.amoeba_id) {
+      throw new BadRequestException(
+        source === "supervisor_manual"
+          ? "This operator is not assigned to an amoeba yet — assign them to a team before checking in."
+          : "You are not assigned to a team yet. Your supervisor must assign you to an amoeba before you can check in."
+      );
+    }
 
     const checkInDate = this.date(body.check_in_date || this.ops.lagosDate());
     const lat = body.gps_lat === undefined || body.gps_lat === null ? null : Number(body.gps_lat);
