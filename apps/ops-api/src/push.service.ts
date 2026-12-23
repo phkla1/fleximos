@@ -47,7 +47,35 @@ function toNotification(payload: Record<string, unknown>): {
       data: { url: "/apps/operator-pwa/", ...payload }
     };
   }
-  // Default: an operator has raised an SOS.
+  if (payload.event_type === "ops.sos.raised") {
+    return {
+      title: "🆘 SOS — a rider needs help now",
+      body: "Tap to see who and where, then answer.",
+      data: { url: "/apps/ops-console/#field", ...payload }
+    };
+  }
+  if (payload.event_type === "ops.sos.acknowledged") {
+    return {
+      title: "✅ Help is on the way",
+      body: "Your supervisor has seen your SOS.",
+      data: { url: "/apps/operator-pwa/", ...payload }
+    };
+  }
+  if (payload.event_type === "ops.accident.reported") {
+    return {
+      title: "Accident reported",
+      body: "Tap to review it and decide fault.",
+      data: { url: "/apps/ops-console/#field", ...payload }
+    };
+  }
+  if (payload.event_type === "ops.accident.decided") {
+    return {
+      title: "Your accident report was reviewed",
+      body: "Tap to see the decision.",
+      data: { url: "/apps/operator-pwa/#report", ...payload }
+    };
+  }
+  // Default: an operator has reported a problem from the field.
   return {
     title: `🆘 ${label} — an operator needs support`,
     body: "Tap to open the incident in the console.",

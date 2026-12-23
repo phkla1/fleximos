@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { completePerson } from "../support/people.mjs";
 
 const port = 4460;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -83,12 +84,12 @@ async function operatorLogin(phone, suffix) {
   const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": `doc-person-${suffix}` },
-    body: JSON.stringify({ display_name: `Doc ${suffix}`, phone })
+    body: JSON.stringify({ display_name: `Doc ${suffix}`, phone, ...completePerson(phone) })
   }).then((r) => r.json());
   const user = await fetch(`${foundationBaseUrl}/identity/v1/users`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": `doc-user-${suffix}` },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   }).then((r) => r.json());
   const login = await fetch(`${foundationBaseUrl}/identity/v1/auth/login`, {
     method: "POST",

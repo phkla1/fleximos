@@ -65,8 +65,8 @@
       <p id="appNotice" class="notice" role="status"></p>
 
       <nav class="dock" aria-label="Driver sections">
-        <a href="#dispatch" data-tab-link="dispatch"><span class="dock-icon">📦</span>Deliver<span id="dispatchDockBadge" class="dock-badge" hidden></span></a>
         <a href="#today" data-tab-link="today" class="active"><span class="dock-icon">◉</span>Today</a>
+        <a href="#dispatch" data-tab-link="dispatch"><span class="dock-icon">📦</span>Deliver<span id="dispatchDockBadge" class="dock-badge" hidden></span></a>
         <a href="#alerts" data-tab-link="alerts"><span class="dock-icon">⚠</span>Alerts<span id="alertDockBadge" class="dock-badge" hidden></span></a>
         <a href="#rank" data-tab-link="rank"><span class="dock-icon">🏆</span>Rank</a>
         <a href="#points" data-tab-link="points"><span class="dock-icon">★</span>Points</a>
@@ -85,6 +85,10 @@
         <section id="today" class="tab-panel active" data-tab="today">
           <div id="checkinCard" class="checkin-card"></div>
 
+          <!-- Month-to-date earnings & payday projection (Operator-Earnings-Wallet-Spec) -->
+          <div id="earningsCard" class="earnings-card"></div>
+
+          <div class="section-heading"><h2>Today so far</h2></div>
           <figure class="gauge hero-gauge" id="earningsGauge">
             <svg viewBox="0 0 120 120" role="img" aria-label="Your earnings against target">
               <circle class="gauge-track" cx="60" cy="60" r="50"></circle>
@@ -180,14 +184,20 @@
 
         <!-- ============ REPORT ============ -->
         <section id="report" class="tab-panel" data-tab="report">
-          <div class="section-heading"><h2>Get support</h2></div>
-          <p class="section-intro">Tell your supervisor straight away if something happens while you're out. Add a photo if it helps — it opens the camera so the photo has the time on it.</p>
-          <button id="supportButton" type="button" class="sos-button">🆘 Get support now</button>
+          <div class="section-heading"><h2>In danger or hurt?</h2></div>
+          <button id="sosButton" type="button" class="sos-button">🆘 SOS — I need help now</button>
           <div class="sos-push" id="sosPushControl" hidden>
             <span class="sos-push-label">🔔 Let your supervisor reach you</span>
             <button type="button" id="sosPushBtn" class="ghost">Turn on alerts</button>
             <span class="sos-push-status" id="sosPushStatus"></span>
           </div>
+
+          <div class="section-heading"><h2>Report something</h2></div>
+          <div class="report-choices">
+            <button id="accidentButton" type="button">🚨 Report an accident</button>
+            <button id="supportButton" type="button">🔧 Report a problem</button>
+          </div>
+          <div id="accidentReports" class="card-list"></div>
 
           <div class="section-heading"><h2>Report a vehicle problem</h2></div>
           <form id="maintenanceForm" class="report-form">
@@ -208,19 +218,59 @@
         </section>
       </main>
 
-      <button id="sosFab" type="button" class="sos-fab" aria-label="Get support now">🆘</button>
+      <button id="sosFab" type="button" class="sos-fab" aria-label="SOS — I need help now">🆘</button>
     </section>
 
-    <!-- support dialog -->
+    <!-- SOS: a distress signal only. It files no report. -->
+    <dialog id="sosDialog">
+      <div class="dialog-body">
+        <div class="dialog-heading"><h2>SOS</h2><button type="button" data-close-dialog="sosDialog" aria-label="Close">×</button></div>
+        <p id="sosMessage" class="sos-message" role="status"></p>
+        <button id="sosSend" type="button" class="sos-button">🆘 Send SOS</button>
+        <a id="sosCall" class="sos-call" hidden></a>
+      </div>
+    </dialog>
+
+    <!-- accident report -->
+    <dialog id="accidentDialog">
+      <form id="accidentForm" class="dialog-body">
+        <div class="dialog-heading"><h2>Report an accident</h2><button type="button" data-close-dialog="accidentDialog" aria-label="Close">×</button></div>
+        <label>When did it happen?<input name="occurred_at" type="datetime-local" required /></label>
+        <label>Where?<input name="location_desc" maxlength="300" placeholder="Road, junction or landmark" required /></label>
+        <label>How bad was it?
+          <select name="severity">
+            <option value="minor">Small — scratches, still riding</option>
+            <option value="moderate">Medium — needs repair</option>
+            <option value="major">Serious — can't ride, or someone is badly hurt</option>
+          </select>
+        </label>
+        <label>Is anyone hurt?
+          <select name="injuries">
+            <option value="none">No one</option>
+            <option value="rider">Me</option>
+            <option value="third_party">Someone else</option>
+            <option value="both">Me and someone else</option>
+          </select>
+        </label>
+        <label>What happened?<textarea name="description" rows="3" maxlength="1000" required></textarea></label>
+        <label class="photo-field">Photo (camera only)
+          <input type="file" accept="image/*" capture="environment" data-photo-input="accident" />
+          <span class="photo-status" data-photo-status="accident"></span>
+        </label>
+        <p id="accidentNotice" class="notice error" role="alert"></p>
+        <div class="dialog-actions"><button type="submit">Send report</button></div>
+      </form>
+    </dialog>
+
+    <!-- problem report -->
     <dialog id="supportDialog">
       <form method="dialog" class="dialog-body">
         <div class="dialog-heading"><h2>What happened?</h2><button value="cancel" type="submit" aria-label="Close">×</button></div>
         <div class="incident-types">
           <button value="breakdown">🔧 Breakdown</button>
-          <button value="accident">🚨 Accident</button>
           <button value="police">👮 Police</button>
-          <button value="fuel">⛽ Fuel</button>
-          <button value="battery">🔋 Battery</button>
+          <button value="fuel_funds">⛽ Fuel</button>
+          <button value="low_battery">🔋 Battery</button>
         </div>
         <label>Notes<textarea id="incidentNote" rows="2" placeholder="Optional details"></textarea></label>
         <label class="photo-field">Photo (optional, camera only)

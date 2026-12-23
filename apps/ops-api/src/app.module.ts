@@ -10,6 +10,10 @@ import { AttendanceService } from "./attendance.service.js";
 import { DepthController } from "./depth.controller.js";
 import { DepthService } from "./depth.service.js";
 import { DocumentStoreService } from "./document-store.js";
+import { AccidentsController } from "./accidents.controller.js";
+import { AccidentsService } from "./accidents.service.js";
+import { EarningsController } from "./earnings.controller.js";
+import { EarningsService } from "./earnings.service.js";
 import { FlexiPointsController } from "./flexi-points.controller.js";
 import { FlexiPointsService } from "./flexi-points.service.js";
 import { JobRunnerService } from "./job-runner.service.js";
@@ -32,7 +36,7 @@ import { TopPerformerService } from "./top-performer.service.js";
 import { TrainingService } from "./training.service.js";
 
 @Module({
-  controllers: [OpsController, DepthController, DeliveriesController, FlexiPointsController, TopPerformerController],
+  controllers: [OpsController, DepthController, DeliveriesController, FlexiPointsController, EarningsController, AccidentsController, TopPerformerController],
   providers: [
     AuthService,
     DatabaseService,
@@ -44,6 +48,8 @@ import { TrainingService } from "./training.service.js";
     PacingService,
     DepthService,
     DocumentStoreService,
+    AccidentsService,
+    EarningsService,
     FlexiPointsService,
     DeliveriesService,
     DeliveriesImportService,

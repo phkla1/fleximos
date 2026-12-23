@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { completePerson } from "../support/people.mjs";
 
 const port = 4466;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -91,8 +92,8 @@ test.before(async () => {
   const imported = await post("/ops/v1/imports/operators", {
     dry_run: false,
     rows: [
-      { display_name: "Backfill Rider A", phone: "08040000001", operator_type: "rider", amoeba: "Island", site: "Lekki Awudu Ekpegha" },
-      { display_name: "Backfill Rider B", phone: "08040000002", operator_type: "rider", amoeba: "Island", site: "Lekki Awudu Ekpegha" }
+      { ...completePerson("08040000001"), display_name: "Backfill Rider A", phone: "08040000001", operator_type: "rider", amoeba: "Island", site: "Lekki Awudu Ekpegha" },
+      { ...completePerson("08040000002"), display_name: "Backfill Rider B", phone: "08040000002", operator_type: "rider", amoeba: "Island", site: "Lekki Awudu Ekpegha" }
     ]
   });
   ctx.opA = imported.body.rows.find((r) => r.label === "Backfill Rider A").operator_id;
@@ -101,7 +102,7 @@ test.before(async () => {
   // A file-mode inDrive platform and an api-mode Bolt platform (fixture-backed).
   ctx.indrive = (await post("/ops/v1/platform-accounts", {
     platform: "indrive", display_name: "inDrive Couriers", vehicle_type: "motorbike",
-    account_subtype: "delivery", integration_mode: "file"
+    account_subtype: "ride_hailing", integration_mode: "file"
   })).body.platform_account_id;
   ctx.bolt = (await post("/ops/v1/platform-accounts", {
     platform: "bolt", display_name: "Bolt Fleet", vehicle_type: "motorbike",
@@ -116,6 +117,14 @@ test.before(async () => {
 });
 
 test.after(() => { server?.kill(); foundationServer?.kill(); });
+
+test("a delivery source cannot be set up as a ride platform", async () => {
+  const refused = await post("/ops/v1/platform-accounts", {
+    platform: "jumia", display_name: "Jumia", vehicle_type: "motorbike", account_subtype: "delivery", integration_mode: "file"
+  });
+  assert.equal(refused.response.status, 400);
+  assert.match(refused.body.message, /delivery customer/);
+});
 
 test("discover flags unmapped platform ids (inDrive file + Bolt day)", async () => {
   const indrive = await post("/ops/v1/backfill/discover", { platform_account_id: ctx.indrive, file_base64: indriveB64 });
@@ -226,12 +235,12 @@ test("backfill requires a system admin", async () => {
   const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "bf-person-op" },
-    body: JSON.stringify({ display_name: "Plain Op", phone: "08040000050" })
+    body: JSON.stringify({ display_name: "Plain Op", phone: "08040000050", ...completePerson("08040000050") })
   }).then((r) => r.json());
   const user = await fetch(`${foundationBaseUrl}/identity/v1/users`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "bf-user-op" },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   }).then((r) => r.json());
   const login = await fetch(`${foundationBaseUrl}/identity/v1/auth/login`, {
     method: "POST", headers: { "Content-Type": "application/json" },

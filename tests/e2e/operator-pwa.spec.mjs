@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi } from "../support/e2e-servers.mjs";
 
-const url = "/apps/operator-pwa/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510";
+const url = `/apps/operator-pwa/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`;
 
 async function signIn(page) {
   await page.goto(url);
@@ -23,6 +24,13 @@ test.describe("Operator PWA cockpit", () => {
     await expect(page.locator(".stat-chips span")).toHaveCount(4);
     await expect(page.locator("#assignment .card-row").first()).toBeVisible();
     await expect(page.locator("#timeline li").first()).toBeVisible();
+  });
+
+  test("shows place names, not ids, and keeps the menu on one row", async ({ page }) => {
+    await signIn(page);
+    await expect(page.locator("#assignment")).not.toContainText(/site_|amoeba_/);
+    const tops = await page.locator(".dock a").evaluateAll((links) => links.map((a) => Math.round(a.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
   });
 
   test("files a daily check-in from the Today tab", async ({ page }) => {
@@ -87,11 +95,34 @@ test.describe("Operator PWA cockpit", () => {
     }
     await page.locator("[data-tab-link='today']").click();
     await page.locator("#sosFab").click();
-    await expect(page.locator("#supportDialog")).toBeVisible();
-    await page.locator("#supportDialog button[value='cancel']").click();
+    // SOS is a distress signal only: no report types, no form.
+    await expect(page.locator("#sosDialog")).toBeVisible();
+    await expect(page.locator("#supportDialog")).toBeHidden();
+    await page.locator("#sosDialog [data-close-dialog]").click();
   });
 
-  test("sends a support request", async ({ page }) => {
+  test("never claims an SOS reached a phone when it did not", async ({ page }) => {
+    await signIn(page);
+    await page.locator("#sosFab").click();
+    await page.locator("#sosSend").click();
+    await expect(page.locator("#sosMessage")).toContainText("did not ring", { timeout: 15000 });
+  });
+
+  test("reports an accident and shows it waiting for the supervisor", async ({ page }) => {
+    await signIn(page);
+    await expect(page.locator("#earningsCard")).toContainText("Accident-free bonus");
+    await page.locator("[data-tab-link='report']").click();
+    await page.locator("#accidentButton").click();
+    const form = page.locator("#accidentForm");
+    await form.locator('[name="location_desc"]').fill("Ojota junction");
+    await form.locator('[name="severity"]').selectOption("moderate");
+    await form.locator('[name="description"]').fill("A car reversed into the bike.");
+    await form.getByRole("button", { name: "Send report" }).click();
+    await expect(page.locator("#appNotice")).toContainText("Accident report sent");
+    await expect(page.locator("#accidentReports")).toContainText("Waiting for your supervisor");
+  });
+
+  test("sends a problem report", async ({ page }) => {
     await signIn(page);
     await page.locator("[data-tab-link='report']").click();
     await page.locator("#supportButton").click();
@@ -99,6 +130,12 @@ test.describe("Operator PWA cockpit", () => {
     await page.locator("#incidentNote").fill("Bike will not start.");
     await page.locator('#supportDialog button[value="breakdown"]').click();
     await expect(page.locator("#appNotice")).toContainText("supervisor has been notified");
+    // Fuel and battery used to post values the API rejects.
+    for (const value of ["fuel_funds", "low_battery"]) {
+      await page.locator("#supportButton").click();
+      await page.locator(`#supportDialog button[value="${value}"]`).click();
+      await expect(page.locator("#appNotice")).toContainText("supervisor has been notified");
+    }
   });
 
   test("shows the deliveries-today card for an assigned courier", async ({ page }) => {

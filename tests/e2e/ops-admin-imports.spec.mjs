@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi } from "../support/e2e-servers.mjs";
 
-const url = "/apps/ops-admin-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510";
+const url = `/apps/ops-admin-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`;
 
 test.describe("ops-admin bulk import", () => {
   test("previews then commits an operator CSV", async ({ page }) => {
@@ -11,11 +12,12 @@ test.describe("ops-admin bulk import", () => {
     // Unique phone so a reused dev server doesn't turn this into a skip.
     const phone = `0803${Date.now().toString().slice(-7)}`;
     const csv = [
-      "full_name,phone,operator_type,amoeba,site",
-      `E2E Import Rider,${phone},rider,Island,Lekki Awudu Ekpegha`
+      "full_name,phone,operator_type,amoeba,site,nin,address",
+      `E2E Import Rider,${phone},rider,Island,Lekki Awudu Ekpegha,1${phone.slice(1)},1 Test Street Lagos`
     ].join("\n");
 
     const panel = page.locator("#operatorImportPanel");
+    await panel.locator("summary").click();
     await panel.locator('input[type="file"]').setInputFiles({
       name: "operators.csv",
       mimeType: "text/csv",

@@ -8,6 +8,13 @@ import { scheduledJobs } from "./scheduled-jobs.js";
 pg.types.setTypeParser(1082, (value: string) => value);            // DATE -> "YYYY-MM-DD"
 pg.types.setTypeParser(1700, (value: string) => parseFloat(value)); // NUMERIC -> number
 pg.types.setTypeParser(20, (value: string) => parseInt(value, 10)); // BIGINT (COUNT) -> number
+// The embedded database (tests, local dev) must return the same types as the real
+// one: PGlite's default Date objects silently break "YYYY-MM-DD" comparisons.
+const pgliteParsers = {
+  1082: (value: string) => value,
+  1700: (value: string) => parseFloat(value),
+  20: (value: string) => parseInt(value, 10)
+};
 
 // node-postgres encodes JS arrays as Postgres arrays; every array/object
 // parameter in this codebase targets a JSONB column, so stringify them.
@@ -22,7 +29,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   // otherwise the embedded PGlite directory serves local dev and tests.
   private readonly databaseUrl = process.env.FLEXI_OPS_DATABASE_URL || "";
   private readonly pool = this.databaseUrl ? new pg.Pool({ connectionString: this.databaseUrl, max: 10 }) : null;
-  private readonly db = this.databaseUrl ? null : new PGlite(`file://${process.env.FLEXI_OPS_DB_DIR || ".data/ops-pglite"}`);
+  private readonly db = this.databaseUrl ? null : new PGlite(`file://${process.env.FLEXI_OPS_DB_DIR || ".data/ops-pglite"}`, { parsers: pgliteParsers });
 
   async onModuleInit() {
     await this.ddl(`
@@ -1433,6 +1440,109 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         singleton BOOLEAN PRIMARY KEY DEFAULT TRUE,
         grandfathered_at TIMESTAMPTZ
       );
+
+      -- Operator earnings & wallet (Operator-Earnings-Wallet-Spec.md). Editable
+      -- comp constants; the daily net target itself stays on the operator row /
+      -- pace profile, not here. Threshold for the daily cash bonus is derived as
+      -- (that day's target + cash_bonus_threshold_margin_ngn) → ₦32k / ₦35k.
+      CREATE TABLE IF NOT EXISTS ops_earnings_config (
+        singleton BOOLEAN PRIMARY KEY DEFAULT TRUE,
+        basic_monthly_ngn NUMERIC(12, 2) NOT NULL DEFAULT 80000,
+        kpi_portion_ngn NUMERIC(12, 2) NOT NULL DEFAULT 20000,
+        target_days_required INTEGER NOT NULL DEFAULT 23,
+        cash_bonus_base_ngn NUMERIC(12, 2) NOT NULL DEFAULT 2000,
+        cash_bonus_step_ngn NUMERIC(12, 2) NOT NULL DEFAULT 1000,
+        cash_bonus_step_size_ngn NUMERIC(12, 2) NOT NULL DEFAULT 5000,
+        cash_bonus_threshold_margin_ngn NUMERIC(12, 2) NOT NULL DEFAULT 7000,
+        worked_min_jobs INTEGER NOT NULL DEFAULT 1,
+        worked_min_hours NUMERIC(6, 2) NOT NULL DEFAULT 4,
+        updated_by_person_id TEXT,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+
+      -- A supervisor-verified absence: a no-activity day excused with a reason
+      -- (approved_leave / medical / bereavement …). Credited as a worked day
+      -- toward the attendance bar, so approved leave never costs the KPI.
+      CREATE TABLE IF NOT EXISTS ops_absence_excuses (
+        operator_id TEXT NOT NULL REFERENCES ops_operators(operator_id),
+        excuse_date DATE NOT NULL,
+        reason TEXT NOT NULL,
+        note TEXT,
+        decided_by_person_id TEXT NOT NULL,
+        decided_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (operator_id, excuse_date)
+      );
+
+      -- Nightly post-facto cache of each operator's month-to-date standing. Read
+      -- models fall back to a live recompute when a row is missing/stale. States:
+      -- secured | live | missed; accident-free is on_track | at_risk | forfeited | earned.
+      CREATE TABLE IF NOT EXISTS ops_operator_earnings_month (
+        operator_id TEXT NOT NULL REFERENCES ops_operators(operator_id),
+        period_ym TEXT NOT NULL,
+        worked_days INTEGER NOT NULL DEFAULT 0,
+        target_days INTEGER NOT NULL DEFAULT 0,
+        excused_days INTEGER NOT NULL DEFAULT 0,
+        cash_bonus_ngn NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        target_kpi_state TEXT NOT NULL DEFAULT 'live',
+        attendance_kpi_state TEXT NOT NULL DEFAULT 'live',
+        projected_pay_ngn NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        computed_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (operator_id, period_ym)
+      );
+      ALTER TABLE ops_operator_earnings_month
+        ADD COLUMN IF NOT EXISTS accident_kpi_state TEXT NOT NULL DEFAULT 'on_track';
+
+      -- Accidents (Accident-Tracking-Spec.md): a fault-aware record of its own,
+      -- not an incident subtype. fault is the supervisor's decision; final_fault
+      -- is a manager's overrule and wins when present.
+      CREATE TABLE IF NOT EXISTS ops_accidents (
+        accident_id TEXT PRIMARY KEY,
+        operator_id TEXT NOT NULL REFERENCES ops_operators(operator_id),
+        vehicle_id TEXT REFERENCES ops_vehicles(vehicle_id),
+        occurred_at TIMESTAMPTZ NOT NULL,
+        reported_at TIMESTAMPTZ NOT NULL,
+        reported_by_person_id TEXT NOT NULL,
+        reporter_role TEXT NOT NULL,
+        location_desc TEXT,
+        gps_lat NUMERIC(10, 6),
+        gps_lng NUMERIC(10, 6),
+        severity TEXT NOT NULL DEFAULT 'minor',
+        injuries TEXT NOT NULL DEFAULT 'none',
+        third_party_involved BOOLEAN NOT NULL DEFAULT FALSE,
+        police_report_ref TEXT,
+        vehicle_damage_cost_ngn NUMERIC(12, 2),
+        description TEXT,
+        media_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+        review_status TEXT NOT NULL DEFAULT 'reported',
+        fault TEXT,
+        fault_decided_by_person_id TEXT,
+        fault_decided_at TIMESTAMPTZ,
+        fault_reason TEXT,
+        final_fault TEXT,
+        override_by_person_id TEXT,
+        override_at TIMESTAMPTZ,
+        override_reason TEXT,
+        linked_incident_id TEXT REFERENCES ops_incidents(incident_id),
+        status TEXT NOT NULL DEFAULT 'open',
+        closed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ops_accidents_operator
+        ON ops_accidents(operator_id, occurred_at DESC);
+
+      -- Accident-free KPI policy: one audited row, owner/admin only.
+      CREATE TABLE IF NOT EXISTS ops_accident_config (
+        singleton BOOLEAN PRIMARY KEY DEFAULT TRUE,
+        points_minor INTEGER NOT NULL DEFAULT 1,
+        points_moderate INTEGER NOT NULL DEFAULT 2,
+        points_major INTEGER NOT NULL DEFAULT 4,
+        warn_points INTEGER NOT NULL DEFAULT 2,
+        forfeit_points INTEGER NOT NULL DEFAULT 4,
+        major_forfeits_outright BOOLEAN NOT NULL DEFAULT FALSE,
+        updated_by_person_id TEXT,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
     `);
 
     await this.seed();
@@ -1440,6 +1550,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     await this.seedScheduledJobs();
     await this.seedLeaderboardConfig();
     await this.seedFlexiPointsConfig();
+    await this.seedEarningsConfig();
+    await this.seedAccidentConfig();
     await this.seedFleetPolicy();
     await this.seedAllocatedPrice();
     await this.seedTrainingGrandfather();
@@ -1722,6 +1834,29 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         [new Date().toISOString()]
       );
     }
+  }
+
+  private async seedEarningsConfig() {
+    const existing = await this.one("SELECT singleton FROM ops_earnings_config WHERE singleton = TRUE");
+    if (!existing) {
+      await this.exec(
+        `INSERT INTO ops_earnings_config
+         (singleton, basic_monthly_ngn, kpi_portion_ngn, target_days_required,
+          cash_bonus_base_ngn, cash_bonus_step_ngn, cash_bonus_step_size_ngn,
+          cash_bonus_threshold_margin_ngn, worked_min_jobs, worked_min_hours,
+          updated_by_person_id, updated_at)
+         VALUES (TRUE, 80000, 20000, 23, 2000, 1000, 5000, 7000, 1, 4, 'person_system', $1)`,
+        [new Date().toISOString()]
+      );
+    }
+  }
+
+  private async seedAccidentConfig() {
+    await this.exec(
+      `INSERT INTO ops_accident_config (singleton, updated_by_person_id, updated_at)
+       VALUES (TRUE, 'person_system', $1) ON CONFLICT (singleton) DO NOTHING`,
+      [new Date().toISOString()]
+    );
   }
 
   private async seedFleetPolicy() {

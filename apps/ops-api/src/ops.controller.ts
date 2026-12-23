@@ -127,7 +127,8 @@ export class OpsController {
   async myOperator(@Req() req: Request) {
     const actor = await this.auth(req);
     const operators = await this.ops.listOperators({}, { person_id: actor.person_id });
-    return { data: operators.find((o: any) => o.person_id === actor.person_id) || null };
+    const operator: any = operators.find((o: any) => o.person_id === actor.person_id);
+    return { data: operator ? { ...operator, ...(await this.ops.placeNames(operator)) } : null };
   }
 
   // The signed-in operator's own agreement (gate + rendered text to accept). Keyed on

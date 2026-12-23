@@ -96,6 +96,25 @@ export class OpsService {
     }
   }
 
+  // Display names for an operator's site and amoeba, so the rider app never shows raw ids.
+  async placeNames(operator: { site_id?: string | null; amoeba_id?: string | null }) {
+    const nameOf = async (resource: "sites" | "amoebas", key: "site_id" | "amoeba_id") => {
+      const id = operator[key];
+      if (!id) return null;
+      try {
+        const response = await fetch(`${this.foundationBase}/amoeba/v1/${resource}/${encodeURIComponent(id)}`, {
+          headers: { Authorization: `Bearer ${this.serviceToken}` },
+          signal: AbortSignal.timeout(3000)
+        });
+        return response.ok ? ((await response.json()) as any).name || null : null;
+      } catch {
+        return null;
+      }
+    };
+    const [site_name, amoeba_name] = await Promise.all([nameOf("sites", "site_id"), nameOf("amoebas", "amoeba_id")]);
+    return { site_name, amoeba_name };
+  }
+
   private async siteForAmoeba(amoebaId: unknown): Promise<string | null> {
     if (!amoebaId) return null;
     return (await this.amoebaSiteMap()).get(String(amoebaId)) ?? null;

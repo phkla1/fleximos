@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { completePerson } from "../support/people.mjs";
 
 const port = 4468;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -71,7 +72,7 @@ test.before(async () => {
   // A rider holding that bike (via the operator importer).
   const imported = await post("/ops/v1/imports/operators", {
     dry_run: false,
-    rows: [{ display_name: "Fuel Rider", phone: "08050000001", operator_type: "rider", amoeba: "Island", site: "Lekki Awudu Ekpegha" }]
+    rows: [{ ...completePerson("08050000001"), display_name: "Fuel Rider", phone: "08050000001", operator_type: "rider", amoeba: "Island", site: "Lekki Awudu Ekpegha" }]
   });
   ctx.operatorId = imported.body.rows[0].operator_id;
 });
@@ -122,11 +123,11 @@ test("a fuel receipt attaches to the fuel issue (owner_type fuel_issue)", async 
 test("recording a fuel cost requires a supervisor", async () => {
   const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "fuel-person-op" },
-    body: JSON.stringify({ display_name: "Plain Op", phone: "08050000050" })
+    body: JSON.stringify({ display_name: "Plain Op", phone: "08050000050", ...completePerson("08050000050") })
   }).then((r) => r.json());
   const user = await fetch(`${foundationBaseUrl}/identity/v1/users`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "fuel-user-op" },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   }).then((r) => r.json());
   const login = await fetch(`${foundationBaseUrl}/identity/v1/auth/login`, {
     method: "POST", headers: { "Content-Type": "application/json" },

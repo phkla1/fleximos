@@ -1,4 +1,4 @@
-const CACHE = "fleximotion-ops-v5";
+const CACHE = "fleximotion-ops-v8";
 const ASSETS = ["./", "./index.html", "./assets/styles.css", "./assets/app.js", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -27,7 +27,7 @@ self.addEventListener("push", (event) => {
   const options = {
     body: data.body || "An operator needs support.",
     data: data.data || {},
-    tag: (data.data && data.data.incident_id) || "sos",
+    tag: (data.data && (data.data.sos_id || data.data.accident_id || data.data.incident_id)) || "sos",
     renotify: true,
     requireInteraction: true,
     vibrate: [200, 100, 200]

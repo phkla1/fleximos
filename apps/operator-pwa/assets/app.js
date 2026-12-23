@@ -9,10 +9,12 @@ const ids = [
   "lastSeen", "revenueTotal", "paceLabel", "paceContext", "tripCount", "hoursOnline",
   "acceptancePct", "targetTotal", "assignment", "alertCount", "alertList", "mileage",
   "timeline", "leaderboard", "myRank", "myScore", "maintenanceForm", "supportButton",
+  "sosButton", "sosDialog", "sosMessage", "sosSend", "sosCall",
+  "accidentButton", "accidentDialog", "accidentForm", "accidentNotice", "accidentReports",
   "supportDialog", "incidentNote", "explainDialog", "explainContext", "explainReason",
   "explainNote", "alertDockBadge", "deliveryCard", "dispatchList", "dispatchSummary",
   "dispatchDockBadge", "podDialog", "podContext", "podSignature", "podSignatureClear",
-  "failDialog", "failContext", "failReason", "failNote", "checkinCard",
+  "failDialog", "failContext", "failReason", "failNote", "checkinCard", "earningsCard",
   "pointsBalanceChip", "pointsBalance", "pointsRemaining", "pointsToday",
   "pointsBikeNote", "pointsMilestones", "pointsWeek", "pointsDispute",
   "gateView", "gateName", "gateBody", "gateLogout",
@@ -25,6 +27,8 @@ let refreshToken = localStorage.getItem(refreshKey);
 let currentOperator = null;
 let currentAlerts = [];
 let currentIncidents = [];
+let currentAccidents = [];
+let currentSos = [];
 let currentFuel = [];
 let currentAssignments = [];
 let currentStops = [];
@@ -32,9 +36,10 @@ let activeStopId = null;
 
 // Current date in Lagos (WAT). A function, not a load-time constant, so a PWA
 // left open across midnight still checks in for the real "today", not yesterday.
-const lagosToday = () => new Intl.DateTimeFormat("en-CA", {
+const lagosDay = (value) => new Intl.DateTimeFormat("en-CA", {
   timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit"
-}).format(new Date());
+}).format(new Date(value));
+const lagosToday = () => lagosDay(Date.now());
 el.dateFrom.value = lagosToday();
 el.dateTo.value = lagosToday();
 
@@ -388,7 +393,7 @@ function renderGauge(id, pct, valueText, labelText, subText, tone) {
 
 /* ---------- camera photo evidence (mirrors the supervisor app) ---------- */
 
-const stagedPhotos = { incident: null, maintenance: null, pod: null, fail: null };
+const stagedPhotos = { incident: null, accident: null, maintenance: null, pod: null, fail: null };
 
 function compressPhoto(file) {
   return new Promise((resolve, reject) => {
@@ -463,13 +468,22 @@ document.addEventListener("change", (event) => {
 
 function renderTimeline() {
   const events = [];
+  // Times are shown without a date, so only the selected days belong here.
+  const inRange = (at) => at && lagosDay(at) >= el.dateFrom.value && lagosDay(at) <= el.dateTo.value;
   for (const alert of currentAlerts) {
     events.push({ at: alert.fired_at, label: alertTitle(alert.alert_type), tone: "red" });
     if (alert.deviation_submitted_at) events.push({ at: alert.deviation_submitted_at, label: "You sent an explanation", tone: "yellow" });
     if (alert.resolved_at) events.push({ at: alert.resolved_at, label: "Alert resolved", tone: "green" });
   }
-  for (const incident of currentIncidents) {
+  for (const incident of currentIncidents.filter((item) => inRange(item.occurred_at))) {
     events.push({ at: incident.occurred_at, label: `You reported ${String(incident.incident_type).replaceAll("_", " ")}`, tone: incident.severity === "high" ? "red" : "yellow" });
+  }
+  for (const accident of currentAccidents.filter((item) => inRange(item.occurred_at))) {
+    events.push({ at: accident.occurred_at, label: "You reported an accident", tone: "red" });
+  }
+  for (const sos of currentSos.filter((item) => inRange(item.raised_at))) {
+    events.push({ at: sos.raised_at, label: "You sent an SOS", tone: "red" });
+    if (sos.acknowledged_at) events.push({ at: sos.acknowledged_at, label: "Your supervisor answered your SOS", tone: "green" });
   }
   for (const issue of currentFuel) {
     events.push({ at: issue.issued_at, label: `Fuel/charge confirmed: ${Number(issue.quantity)} ${issue.unit}`, tone: "green" });
@@ -491,7 +505,7 @@ let attendanceOnTimePct = null; // month-to-date, this operator
 function fenceText(checkin) {
   if (checkin.geofence_ok === true) return `At ${escapeHtml(checkin.matched_site_name || "an approved site")}`;
   if (checkin.geofence_ok === false) return `Outside the office${checkin.distance_m ? ` · ${Math.round(checkin.distance_m)}m away` : ""}`;
-  return "Location recorded";
+  return checkin.gps_lat == null ? "No location sent" : "Location recorded";
 }
 
 // Today's on-time standing, shown to the rider so they know where they stand on
@@ -645,7 +659,14 @@ async function load() {
     api(opsBase, `/ops/v1/delivery-stops?${range}`).catch(() => ({ data: [] })),
     api(opsBase, `/ops/v1/pacing?record_date=${date}`).catch(() => ({ data: [] }))
   ]);
+  const [accidentPage, sosPage] = await Promise.all([
+    api(opsBase, `/ops/v1/accidents?operator_id=${encodeURIComponent(operator.operator_id)}`).catch(() => ({ data: [] })),
+    api(opsBase, "/ops/v1/sos").catch(() => ({ data: [] }))
+  ]);
+  currentAccidents = accidentPage.data;
+  currentSos = sosPage.data.filter((item) => item.operator_id === operator.operator_id);
   const pointsSummary = await api(opsBase, "/ops/v1/flexi-points/me").catch(() => null);
+  const earnings = await api(opsBase, "/ops/v1/earnings/me").catch(() => null);
   const board = boardPage.data[0] || {};
   const pace = (pacingPage.data || []).find((row) => row.operator_id === operator.operator_id) || null;
   const performance = performancePage.data;
@@ -704,7 +725,7 @@ async function load() {
 
   el.assignment.innerHTML = `
     <div class="card-row"><strong>${escapeHtml(operator.vehicle_plate || "No vehicle assigned")}</strong>
-    <span>${escapeHtml(operator.site_id)} · ${escapeHtml(operator.amoeba_id)}</span></div>
+    <span>${escapeHtml([operator.site_name, operator.amoeba_name].filter(Boolean).join(" · "))}</span></div>
     ${(operator.platform_registrations || []).map((item) => `<div class="card-row"><strong>${escapeHtml(item.platform_display_name)}</strong><span>${escapeHtml(item.registration_status)}</span></div>`).join("")}`;
 
   el.alertCount.textContent = currentAlerts.length;
@@ -783,6 +804,8 @@ async function load() {
     }).join("")}</div>` : "";
 
   renderTimeline();
+  renderAccidentReports();
+  renderEarnings(earnings, pointsSummary);
   renderPoints(pointsSummary);
   api(opsBase, "/ops/v1/operator/training").then(renderLearn).catch(() => renderLearn({ videos: [] }));
 
@@ -795,6 +818,97 @@ async function load() {
 }
 
 /* ---------- MY PROGRESS (Flexi Points) ---------- */
+
+// Month-to-date earnings & payday projection. Reads /ops/v1/earnings/me — a
+// post-facto read model, so it is stamped "as of last night" and the current
+// day stays "counting". Each KPI is a 23-day bar scored on calendar days; the
+// warning escalates off the remaining cushion, not a fixed miss count.
+function kpiCopy(kpi) {
+  const left = Number(kpi.days_left || 0);
+  const needed = Number(kpi.needed || 0);
+  const cushion = Number(kpi.cushion || 0);
+  if (kpi.key === "accident_free") return accidentKpiCopy(kpi);
+  if (kpi.state === "secured") return { tone: "green", msg: "Secured — locked in for this month. Extra days are a bonus." };
+  if (kpi.state === "missed") return { tone: "red", msg: `Out of reach with ${left} day${left === 1 ? "" : "s"} left — this one's gone for the month.` };
+  const isTarget = kpi.key === "daily_target";
+  const verb = isTarget ? "Hit target on" : "Work";
+  const tail = isTarget ? "" : " Any day counts, Sundays included.";
+  const tone = cushion <= 1 ? "red" : cushion <= 3 ? "amber" : "neutral";
+  let msg;
+  if (cushion <= 0) msg = `${verb} every one of your last ${left} days — no room left.${tail}`;
+  else if (cushion <= 1) msg = `${verb} ${needed} of your last ${left} days — just ${cushion} day to spare.${tail}`;
+  else if (cushion <= 3) msg = `${cushion} ${isTarget ? "off-target" : "catch-up"} days left, then you must deliver every day.${tail}`;
+  else msg = `On track — ${needed} ${isTarget ? "target" : "worked"} day${needed === 1 ? "" : "s"} to go.${tail}`;
+  return { tone, msg };
+}
+
+// Accident-free is held or lost, never counted up. Points come only from
+// accidents the supervisor (or a manager's overrule) found to be the rider's fault.
+function accidentKpiCopy(kpi) {
+  const points = Number(kpi.points || 0);
+  const waiting = Number(kpi.undecided_count || 0);
+  const used = `${points} of ${kpi.forfeit_points} fault points used.`;
+  const note = waiting ? ` ${waiting} report${waiting === 1 ? "" : "s"} waiting for your supervisor.` : "";
+  if (kpi.state === "forfeited") return { tone: "red", msg: `Lost for this month — at-fault accidents reached the limit.${note}` };
+  if (kpi.state === "earned") return { tone: "green", msg: `Earned.${note}` };
+  if (kpi.state === "at_risk") return { tone: "amber", msg: `${used} At ${kpi.forfeit_points} you lose this bonus.${note}` };
+  return { tone: "green", msg: `${points ? used : "No at-fault accidents this month."}${note}` };
+}
+
+// Points banner for the top of the Today earnings block. Guardrail: the Flexi
+// Points programme forbids "ownership" language — Fleximotion owns the bike until
+// the full target is reached and a transfer completes — so this stays "toward a
+// bike", matching the Points tab.
+function earningsPointsHtml(points) {
+  if (!points) return "";
+  const balance = Number(points.balance || 0);
+  const target = Number(points.points_target || 0);
+  const remaining = Number(points.points_remaining || 0);
+  const pct = Number(points.progress_pct || (target ? balance / target * 100 : 0));
+  const sub = remaining > 0 ? `${remaining.toLocaleString("en-NG")} more toward your bike` : "You've reached the bike target";
+  return `
+    <a class="earn-points" href="#points">
+      <span class="earn-points-ico">★</span>
+      <div class="earn-points-main">
+        <div class="earn-points-row"><strong>${balance.toLocaleString("en-NG")} points</strong><small>${escapeHtml(sub)}</small></div>
+        <div class="earn-points-bar"><i style="width:${Math.min(100, Math.round(pct))}%"></i></div>
+      </div>
+      <span class="earn-points-go">›</span>
+    </a>`;
+}
+
+function renderEarnings(standing, points) {
+  if (!el.earningsCard) return;
+  const pointsHtml = earningsPointsHtml(points);
+  if (!standing) { el.earningsCard.innerHTML = pointsHtml; el.earningsCard.classList.toggle("has-content", Boolean(pointsHtml)); return; }
+  const pct = (kpi) => kpi.required ? Math.min(100, Math.round(Number(kpi.count) / Number(kpi.required) * 100)) : 0;
+  const unit = { daily_target: "target days", attendance: "worked days" };
+  const icon = { daily_target: "◎", attendance: "✓", accident_free: "⛊" };
+  const trackers = (standing.kpis || []).map((kpi) => {
+    const c = kpiCopy(kpi);
+    const showBar = kpi.key !== "accident_free";
+    return `
+      <div class="kpi kpi-${c.tone}">
+        <div class="kpi-head"><span>${icon[kpi.key] || "•"} ${escapeHtml(kpi.label)}</span><span>${money(kpi.amount_ngn)}</span></div>
+        ${showBar ? `<div class="kpi-count"><strong>${kpi.count}</strong> <small>/ ${kpi.required} ${unit[kpi.key] || ""}</small></div>
+        <div class="kpi-bar"><i style="width:${pct(kpi)}%"></i></div>` : ""}
+        <div class="kpi-msg">${escapeHtml(c.msg)}</div>
+      </div>`;
+  }).join("");
+  const pendingNote = standing.today_pending ? ` · today still counting` : "";
+  el.earningsCard.classList.add("has-content");
+  el.earningsCard.innerHTML = `
+    ${pointsHtml}
+    <div class="earn-head">
+      <span>Coming on payday <small>if you finish strong</small></span>
+      <em>as of last night${pendingNote}</em>
+    </div>
+    <div class="earn-pay">${money(standing.projected_pay_ngn)}</div>
+    <p class="earn-sub">${money(standing.basic_ngn)} basic guaranteed + bonuses you're on track for</p>
+    <div class="earn-cash"><span>Cash already taken<small>daily bonuses, paid in hand</small></span><strong>${money(standing.cash_taken_ngn)}</strong></div>
+    <div class="earn-kpis-label">Your ${money((standing.kpis || []).reduce((s, k) => s + Number(k.amount_ngn || 0), 0))} performance bonus</div>
+    <div class="earn-kpis">${trackers}</div>`;
+}
 
 function renderPoints(summary) {
   if (!summary) {
@@ -1099,7 +1213,137 @@ el.gateLogout?.addEventListener("click", () => showLogin("Signed out."));
 el.dateFrom.addEventListener("change", () => load().catch((error) => appMessage(error.message, true)));
 el.dateTo.addEventListener("change", () => load().catch((error) => appMessage(error.message, true)));
 
-/* ---------- support (incidents, with optional photo) ---------- */
+/* ---------- SOS (distress signal only — files no report) ---------- */
+
+document.addEventListener("click", (event) => {
+  const close = event.target.closest("[data-close-dialog]");
+  if (close) document.getElementById(close.dataset.closeDialog).close();
+});
+
+let sosPoll = null;
+function openSosDialog() {
+  clearInterval(sosPoll);
+  el.sosMessage.textContent = "This alerts your supervisor right now and shares your location.";
+  el.sosSend.hidden = false;
+  el.sosSend.disabled = false;
+  el.sosSend.textContent = "🆘 Send SOS";
+  el.sosCall.hidden = true;
+  el.sosDialog.showModal();
+}
+el.sosButton.addEventListener("click", openSosDialog);
+document.getElementById("sosFab").addEventListener("click", openSosDialog);
+el.sosDialog.addEventListener("close", () => clearInterval(sosPoll));
+
+el.sosSend.addEventListener("click", async () => {
+  if (!currentOperator) return;
+  el.sosSend.disabled = true;
+  el.sosMessage.textContent = "Sending…";
+  try {
+    const gps = await currentPosition();
+    const sos = await api(opsBase, "/ops/v1/sos", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey("pwa-sos") },
+      body: JSON.stringify({ operator_id: currentOperator.operator_id, gps_lat: gps?.lat ?? null, gps_lng: gps?.lng ?? null })
+    });
+    el.sosSend.hidden = true;
+    const who = sos.supervisor_name || "your supervisor";
+    // Never claim someone was reached when no phone took the alert.
+    el.sosMessage.textContent = sos.devices_reached
+      ? `Sent to ${who}'s phone. Waiting for an answer…`
+      : `SOS sent, but it did not ring on ${who}'s phone. Call now.`;
+    if (sos.supervisor_phone) {
+      el.sosCall.href = `tel:${sos.supervisor_phone}`;
+      el.sosCall.textContent = `📞 Call ${who}`;
+      el.sosCall.hidden = false;
+    }
+    sosPoll = setInterval(async () => {
+      const page = await api(opsBase, "/ops/v1/sos").catch(() => ({ data: [] }));
+      if (page.data.find((item) => item.sos_id === sos.sos_id)?.acknowledged_at) {
+        clearInterval(sosPoll);
+        el.sosMessage.textContent = `✅ ${who} has seen your SOS. Help is on the way.`;
+      }
+    }, 8000);
+    void load().catch(() => {});
+  } catch (error) {
+    el.sosMessage.textContent = `Not sent: ${error.message}`;
+    el.sosSend.disabled = false;
+    el.sosSend.textContent = "🆘 Try again";
+  }
+});
+
+/* ---------- accident reports ---------- */
+
+// datetime-local carries no timezone; the app always works in Lagos time.
+const lagosNowLocal = () => new Date(Date.now() + 3600000).toISOString().slice(0, 16);
+
+el.accidentButton.addEventListener("click", () => {
+  el.accidentForm.reset();
+  el.accidentForm.elements.occurred_at.value = lagosNowLocal();
+  el.accidentForm.elements.occurred_at.max = lagosNowLocal();
+  el.accidentNotice.textContent = "";
+  stagedPhotos.accident = null;
+  document.querySelector('[data-photo-status="accident"]').textContent = "";
+  el.accidentDialog.showModal();
+});
+
+el.accidentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!currentOperator) return;
+  const button = el.accidentForm.querySelector('button[type="submit"]');
+  const values = Object.fromEntries(new FormData(el.accidentForm));
+  button.disabled = true;
+  el.accidentNotice.textContent = "";
+  try {
+    const gps = await currentPosition();
+    const mediaIds = await uploadStagedPhoto("accident", "incident_evidence");
+    await api(opsBase, "/ops/v1/accidents", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey("pwa-accident") },
+      body: JSON.stringify({
+        operator_id: currentOperator.operator_id,
+        reporter_role: "operator",
+        occurred_at: `${values.occurred_at}:00+01:00`,
+        location_desc: values.location_desc,
+        severity: values.severity,
+        injuries: values.injuries,
+        description: values.description,
+        media_ids: mediaIds,
+        gps_lat: gps?.lat ?? null,
+        gps_lng: gps?.lng ?? null
+      })
+    });
+    el.accidentDialog.close();
+    appMessage("Accident report sent to your supervisor.");
+    await load().catch(() => {});
+  } catch (error) {
+    // Keep the form open so nothing they typed is lost.
+    el.accidentNotice.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function renderAccidentReports() {
+  const severity = { minor: "Small", moderate: "Medium", major: "Serious" };
+  const outcome = {
+    at_fault: ["Your fault", "red"],
+    not_at_fault: ["Not your fault", "green"],
+    undetermined: ["Fault unclear — not counted", "green"]
+  };
+  el.accidentReports.innerHTML = currentAccidents.slice(0, 5).map((accident) => {
+    const [label, tone] = outcome[accident.effective_fault]
+      || [accident.review_status === "under_review" ? "Being reviewed" : "Waiting for your supervisor", "amber"];
+    const reason = accident.final_fault ? accident.override_reason : accident.fault_reason;
+    return `
+      <div class="card-row accident-row">
+        <strong>${dayLabel(lagosDay(accident.occurred_at))} · ${severity[accident.severity] || ""} accident</strong>
+        <span class="accident-outcome ${tone}">${label}${accident.final_fault ? " (manager's decision)" : ""}</span>
+        ${reason ? `<span>${escapeHtml(reason)}</span>` : ""}
+      </div>`;
+  }).join("");
+}
+
+/* ---------- problems (incidents, with optional photo) ---------- */
 
 function openSupportDialog() {
   el.incidentNote.value = "";
@@ -1109,12 +1353,11 @@ function openSupportDialog() {
   el.supportDialog.showModal();
 }
 el.supportButton.addEventListener("click", openSupportDialog);
-document.getElementById("sosFab").addEventListener("click", openSupportDialog);
 
 el.supportDialog.addEventListener("close", async () => {
   const incidentType = el.supportDialog.returnValue;
   if (!incidentType || incidentType === "cancel" || !currentOperator) return;
-  appMessage("Sending support request...");
+  appMessage("Sending your report...");
   try {
     const gps = await currentPosition();
     const mediaIds = await uploadStagedPhoto("incident", "incident_evidence");

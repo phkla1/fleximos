@@ -6,7 +6,6 @@
     <meta name="theme-color" content="#12362f" />
     <title>Fleximotion Supervisor App</title>
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
     <link rel="stylesheet" href="./assets/styles.css" />
   </head>
   <body>
@@ -48,6 +47,7 @@
       <section id="cockpit" class="tab-panel active" data-tab="cockpit">
         <div class="cockpit-head">
           <div><p class="eyebrow">Amoeba control room</p><h1>What needs my action now?</h1><p id="scopeLabel" class="subtle">Operators assigned to this supervisor</p></div>
+          <button type="button" class="report-accident" data-report-accident>🚨 Report an accident</button>
         </div>
 
         <div id="checkinApprovals" class="checkin-approvals"></div>
@@ -242,14 +242,27 @@
 
       <!-- ============ FIELD OPS ============ -->
       <section id="field" class="tab-panel" data-tab="field">
+        <button type="button" class="report-accident" data-report-accident>🚨 Report an accident</button>
         <div class="section-heading">
-          <div><p class="eyebrow">Field response</p><h2>Incidents</h2></div>
-          <span class="subtle">Support requests from your operators</span>
+          <div><p class="eyebrow">Field response</p><h2>SOS</h2></div>
+          <span class="subtle">Riders asking for help right now</span>
         </div>
         <div class="sos-push" id="sosPushControl" hidden>
           <span class="sos-push-label">🔔 SOS alerts on this device</span>
           <button type="button" id="sosPushBtn" class="ghost">Turn on</button>
           <span class="sos-push-status" id="sosPushStatus"></span>
+        </div>
+        <div id="sosList" class="alert-list"></div>
+
+        <div class="section-heading sub-section-heading">
+          <div><p class="eyebrow">You decide fault</p><h2>Accidents</h2></div>
+          <span id="accidentLabel" class="subtle"></span>
+        </div>
+        <div id="accidentList" class="alert-list"></div>
+
+        <div class="section-heading sub-section-heading">
+          <div><p class="eyebrow">Field reports</p><h2>Incidents</h2></div>
+          <span class="subtle">Breakdowns, police, fuel, battery and logged issues</span>
         </div>
         <div id="incidentList" class="alert-list"></div>
 
@@ -390,6 +403,66 @@
       </form>
     </dialog>
 
+    <dialog id="accidentFileDialog">
+      <form id="accidentForm" class="dialog-body">
+        <div class="dialog-heading"><h2>Report an accident</h2><button type="button" data-close-report aria-label="Close">×</button></div>
+        <label>Rider<select name="operator_id" required></select></label>
+        <label>Severity<select name="severity" required>
+          <option value="">Choose…</option>
+          <option value="minor">Minor — still rideable</option>
+          <option value="moderate">Moderate — needs repair</option>
+          <option value="major">Major — off the road or serious injury</option>
+        </select></label>
+        <label>Injuries<select name="injuries" required>
+          <option value="">Choose…</option>
+          <option value="none">None</option>
+          <option value="rider">Rider</option>
+          <option value="third_party">Third party</option>
+          <option value="both">Rider and third party</option>
+        </select></label>
+        <label>Where<input name="location_desc" maxlength="300" required /></label>
+        <label>What happened?<textarea name="description" rows="2" maxlength="1000" required></textarea></label>
+        <label>When (Lagos time)<input name="occurred_at" type="datetime-local" required /></label>
+        <label class="photo-field">Photo (optional)
+          <input name="photo" type="file" accept="image/*" capture="environment" hidden />
+          <span class="photo-button" data-photo-for="saccident">📷 Take photo</span>
+          <span class="photo-status" data-photo-status="saccident"></span>
+        </label>
+        <p id="accidentFileNotice" class="notice error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" class="secondary" data-close-report>Cancel</button>
+          <button type="submit">Report accident</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="accidentDialog">
+      <form id="accidentReviewForm" class="dialog-body">
+        <div class="dialog-heading"><h2>Decide fault</h2><button type="button" data-close-accident aria-label="Close">×</button></div>
+        <div id="accidentFacts" class="accident-facts"></div>
+        <label>Who was at fault?<select name="fault" required>
+          <option value="">Choose…</option>
+          <option value="at_fault">Rider at fault</option>
+          <option value="not_at_fault">Rider not at fault</option>
+          <option value="undetermined">Can't be determined</option>
+        </select></label>
+        <label>Severity<select name="severity">
+          <option value="minor">Minor</option>
+          <option value="moderate">Moderate</option>
+          <option value="major">Major</option>
+        </select></label>
+        <p id="accidentImpact" class="accident-impact" role="status"></p>
+        <label>Reason (the rider sees this)<textarea name="fault_reason" rows="3" maxlength="500" required></textarea></label>
+        <label>Vehicle damage cost (₦)<input name="vehicle_damage_cost_ngn" type="number" min="0" step="0.01" placeholder="Optional" /></label>
+        <label>Police report ref<input name="police_report_ref" maxlength="120" placeholder="Optional" /></label>
+        <p id="accidentReviewNotice" class="notice error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" class="secondary" data-close-accident>Cancel</button>
+          <button type="submit">Save decision</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="actionDialog">
       <form method="dialog" class="dialog-body">
         <div class="dialog-heading"><h2 id="dialogTitle">Alert action</h2><button value="cancel" aria-label="Close">×</button></div>
@@ -420,7 +493,6 @@
       </form>
     </dialog>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
     <script src="../role-console-assets/flexi-env.js"></script>
     <script src="../role-console-assets/flexi-auth.js" data-roles="owner,admin,manager,supervisor" data-console="Supervisor console"></script>
     <script src="../role-console-assets/flexi-map.js"></script>

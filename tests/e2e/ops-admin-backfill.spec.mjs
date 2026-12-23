@@ -1,67 +1,41 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi } from "../support/e2e-servers.mjs";
 
-const url = "/apps/ops-admin-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510";
-const opsBase = "http://127.0.0.1:4530";
+const url = `/apps/ops-admin-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`;
+const opsBase = opsApi;
 const token = "flexi-dev-service-token";
-const fixture = readFileSync(new URL("../fixtures/indrive-sample.xlsx", import.meta.url));
-const missingOrders = readFileSync(new URL("../fixtures/indrive-missing-orders.xlsx", import.meta.url));
 
-// Ensure a file-mode inDrive platform exists (idempotent against the persistent
-// e2e DB), so the Backfill panel has a file source to drive.
+// A file-fed ride platform exists, and must NOT be offered for a date-range backfill.
 test.beforeAll(async ({ request }) => {
   const list = await (await request.get(`${opsBase}/ops/v1/platform-accounts`, { headers: { Authorization: `Bearer ${token}` } })).json();
-  if ((list.data || []).some((a) => a.platform === "indrive")) return;
-  await request.post(`${opsBase}/ops/v1/platform-accounts`, {
+  if ((list.data || []).some((a) => a.platform === "indrive" && a.integration_mode === "file" && a.is_active !== false)) return;
+  const created = await request.post(`${opsBase}/ops/v1/platform-accounts`, {
     headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": `e2e-indrive-${Date.now()}` },
-    data: { platform: "indrive", display_name: "inDrive Couriers", vehicle_type: "motorbike", account_subtype: "delivery", integration_mode: "file" }
+    data: { platform: "indrive", display_name: "inDrive Couriers", vehicle_type: "motorbike", account_subtype: "ride_hailing", integration_mode: "file" }
   });
+  expect(created.ok(), await created.text()).toBe(true);
 });
 
+// File-based history (inDrive) is no longer loaded from this screen; its weekly
+// split and format guard are covered by tests/api/ops-backfill.test.mjs.
 test.describe("ops-admin revenue backfill", () => {
-  test("discovers inDrive ids and previews the weekly→daily split", async ({ page }) => {
+  test("offers only API platforms and keeps commit locked until a preview succeeds", async ({ page }) => {
     await page.goto(`${url}#data-health`);
     await expect(page.locator("#notice")).toContainText("Connected to Fleximotion Ops.");
-
-    // Open the Backfill panel and pick the file-mode (inDrive) source.
     await page.locator("#backfillPanel > summary").click();
-    const fileOption = page.locator('#backfillSource option[data-mode="file"]').first();
-    const value = await fileOption.getAttribute("value");
-    await page.locator("#backfillSource").selectOption(value);
+    await expect(page.locator("#backfillSource option", { hasText: "Bolt" })).toHaveCount(1);
+    await expect(page.locator('#backfillSource option[data-mode="file"]')).toHaveCount(0);
 
-    // File mode reveals the workbook input; the date-range inputs stay hidden.
-    await expect(page.locator("#backfillFileInputs")).toBeVisible();
-    await expect(page.locator("#backfillApiInputs")).toBeHidden();
-    await page.locator("#backfillFile").setInputFiles({ name: "Fleet_Fleximotion.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: fixture });
-
-    // Discover lists the driver ids from the file (3 in the fixture).
-    await page.locator("#backfillDiscoverBtn").click();
-    await expect(page.locator("#backfillResult")).toContainText("unmapped");
-    await expect(page.locator("#backfillIds")).toContainText("235144545");
-
-    // Preview (dry-run) splits each week into days and writes nothing.
+    await page.locator("#backfillSource").selectOption({ label: await page.locator("#backfillSource option", { hasText: "Bolt" }).textContent() });
+    await expect(page.locator("#backfillApiInputs")).toBeVisible();
     const commit = page.locator('#backfillPanel [data-backfill="commit"]');
-    await page.locator('#backfillPanel [data-backfill="preview"]').click();
-    await expect(page.locator("#backfillResult")).toContainText("Dry-run");
-    await expect(page.locator("#backfillReport")).toContainText("2026-01-01");
-    // Commit unlocks only if the dry-run found a mapped driver to land; with none
-    // mapped in this fresh run it stays locked, which is the correct guard.
     await expect(commit).toBeDisabled();
-  });
 
-  test("schema guard holds a format-changed file and shows why", async ({ page }) => {
-    await page.goto(`${url}#data-health`);
-    await expect(page.locator("#notice")).toContainText("Connected to Fleximotion Ops.");
-    await page.locator("#backfillPanel > summary").click();
-    const value = await page.locator('#backfillSource option[data-mode="file"]').first().getAttribute("value");
-    await page.locator("#backfillSource").selectOption(value);
-    await page.locator("#backfillFile").setInputFiles({ name: "no-orders.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: missingOrders });
-
+    // Bolt has no credentials in tests: the failure is explained, nothing unlocks.
+    await page.locator("#backfillFrom").fill("2026-11-01");
+    await page.locator("#backfillTo").fill("2026-11-02");
     await page.locator('#backfillPanel [data-backfill="preview"]').click();
-    // The missing orders sheet is a BLOCK: import held, descriptive finding shown,
-    // commit stays disabled.
-    await expect(page.locator("#backfillResult")).toContainText("import held");
-    await expect(page.locator("#backfillReport")).toContainText("orders_list");
-    await expect(page.locator('#backfillPanel [data-backfill="commit"]')).toBeDisabled();
+    await expect(page.locator("#backfillReport tr.err").first()).toContainText(/credential|configur/i);
+    await expect(commit).toBeDisabled();
   });
 });

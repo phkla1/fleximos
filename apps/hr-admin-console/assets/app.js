@@ -28,6 +28,7 @@ const els = Object.fromEntries([
   "confirmDialog", "confirmTitle", "confirmBody", "confirmButton",
   "pinDialog", "pinDialogTitle", "pinValue", "pinCopyButton",
   "flexiPointsConfigForm", "flexiPointsConfigSummary", "flexiPointsConn",
+  "accidentKpiForm", "accidentKpiSummary", "accidentKpiConn",
   "attendancePolicyForm", "attendancePolicySummary", "attendanceConn", "attendancePolicyEditBtn",
   "attendanceFrom", "attendanceTo", "attendanceReportBtn", "attendanceSupervisorRows", "attendanceReportRows",
   "hospitalConn", "hospitalImportFile", "hospitalImportResult", "hospitalImportReport",
@@ -160,6 +161,14 @@ function approverEligiblePersonIds() {
   );
 }
 
+// Refill a picker without losing the choice already made: silently falling back to
+// the first name on the list would act on the wrong person.
+function refill(control, html) {
+  const chosen = control.value;
+  control.innerHTML = html;
+  control.value = [...control.options].some((option) => option.value === chosen && !option.disabled) ? chosen : "";
+}
+
 // The Access person picker is filtered to eligible managers when the approver permission
 // is chosen, and the scope is locked to company-wide (it's a capability, not a scope).
 function renderAssignmentPersonOptions() {
@@ -168,9 +177,9 @@ function renderAssignmentPersonOptions() {
   const people = isApprove
     ? state.people.filter((p) => approverEligiblePersonIds().has(p.person_id))
     : state.people;
-  form.elements.person_id.innerHTML = people.length
-    ? optionList(people, (p) => p.person_id, (p) => p.display_name)
-    : '<option value="">No eligible managers — grant the Manager role in Users &amp; roles first</option>';
+  refill(form.elements.person_id, people.length
+    ? optionList(people, (p) => p.person_id, (p) => p.display_name, "", "Choose…")
+    : '<option value="">No eligible managers — grant the Manager role in Users &amp; roles first</option>');
   const scopeType = form.elements.scope_type;
   if (isApprove) { scopeType.value = "company"; scopeType.disabled = true; }
   else { scopeType.disabled = false; }
@@ -182,10 +191,10 @@ function renderOptions() {
   // A person can have only one active login, so disable (and flag) anyone who
   // already has one in the new-user picker — it's clearer than the 409 on submit.
   const loggedInPersonIds = new Set(state.users.filter((u) => u.status === "active").map((u) => u.person_id));
-  els.userForm.elements.person_id.innerHTML = state.people.map((p) => {
+  refill(els.userForm.elements.person_id, `<option value="">Choose…</option>` + state.people.map((p) => {
     const taken = loggedInPersonIds.has(p.person_id);
     return `<option value="${escapeHtml(p.person_id)}"${taken ? " disabled" : ""}>${escapeHtml(p.display_name)}${taken ? " — already has a login" : ""}</option>`;
-  }).join("");
+  }).join(""));
   renderAssignmentPersonOptions();
   els.siteForm.elements.amoeba_id.innerHTML = optionList(state.amoebas.filter((a) => !assignedAmoebaIdSet().has(a.amoeba_id) && a.status !== "archived"), (a) => a.amoeba_id, (a) => a.name);
   renderAssignmentScopeOptions();
@@ -195,9 +204,9 @@ function renderAssignmentScopeOptions() {
   const control = els.roleAssignmentForm.elements.scope_id;
   if (type === "company") { control.innerHTML = '<option value="">Whole company</option>'; control.disabled = true; control.required = false; return; }
   control.disabled = false; control.required = true;
-  if (type === "amoeba") control.innerHTML = optionList(state.amoebas, (i) => i.amoeba_id, (i) => i.name);
-  else if (type === "site") control.innerHTML = optionList(state.sites, (i) => i.site_id, (i) => `${i.name} (${amoebaName(i.amoeba_id)})`);
-  else control.innerHTML = optionList(state.people, (i) => i.person_id, (i) => `${i.display_name}'s team`);
+  if (type === "amoeba") refill(control, optionList(state.amoebas, (i) => i.amoeba_id, (i) => i.name, "", "Choose…"));
+  else if (type === "site") refill(control, optionList(state.sites, (i) => i.site_id, (i) => `${i.name} (${amoebaName(i.amoeba_id)})`, "", "Choose…"));
+  else refill(control, optionList(state.people, (i) => i.person_id, (i) => `${i.display_name}'s team`, "", "Choose…"));
 }
 
 /* ---------- filtering ---------- */
@@ -553,6 +562,7 @@ async function refresh() {
   // The Flexi Points panel and the HMO directory both talk to the Ops API; load
   // them independently so an Ops API hiccup never blocks the identity screens.
   void loadFlexiPoints();
+  void loadAccidentKpi();
   void loadHospitals();
   void loadAttendance();
   void loadTraining();
@@ -623,6 +633,46 @@ els.flexiPointsConfigForm.addEventListener("submit", async (event) => {
     });
     await loadFlexiPoints();
     setNotice("Flexi Points programme saved.");
+  } catch (error) { setNotice(error.message, true); }
+  finally { button.disabled = false; }
+});
+
+/* ---------- Accident-free bonus rules (Ops API) ---------- */
+const accidentKpiFields = ["points_minor", "points_moderate", "points_major", "warn_points", "forfeit_points"];
+
+async function loadAccidentKpi() {
+  els.accidentKpiConn.textContent = "Loading…";
+  try {
+    const c = await opsApi("/ops/v1/accidents/config");
+    els.accidentKpiConn.textContent = "Live from Ops API";
+    els.accidentKpiConn.classList.remove("error");
+    els.accidentKpiSummary.innerHTML = `
+      <article class="fp-card"><span>Points per at-fault accident</span><strong>Minor ${Number(c.points_minor)} · Moderate ${Number(c.points_moderate)} · Major ${Number(c.points_major)}</strong><small>Not at fault, undecided or unclear: 0</small></article>
+      <article class="fp-card"><span>Bonus lost at</span><strong>${Number(c.forfeit_points)} points in a month</strong><small>Warning from ${Number(c.warn_points)}${c.major_forfeits_outright ? " · one major always loses it" : ""}</small></article>`;
+    for (const field of accidentKpiFields) els.accidentKpiForm.elements[field].value = Number(c[field]);
+    els.accidentKpiForm.elements.major_forfeits_outright.value = String(Boolean(c.major_forfeits_outright));
+  } catch {
+    els.accidentKpiConn.textContent = "Ops API unavailable";
+    els.accidentKpiConn.classList.add("error");
+    els.accidentKpiSummary.innerHTML = `<p class="subtle">The accident-free rules are unavailable.</p>`;
+  }
+}
+
+els.accidentKpiForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = els.accidentKpiForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  const values = formData(els.accidentKpiForm);
+  const payload = Object.fromEntries(accidentKpiFields.map((field) => [field, Number(values[field])]));
+  payload.major_forfeits_outright = values.major_forfeits_outright === "true";
+  try {
+    await opsApi("/ops/v1/accidents/config", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey("accident-config") },
+      body: JSON.stringify(payload)
+    });
+    await loadAccidentKpi();
+    setNotice("Accident-free bonus rules saved.");
   } catch (error) { setNotice(error.message, true); }
   finally { button.disabled = false; }
 });

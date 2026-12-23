@@ -245,7 +245,11 @@ export class OnboardingService {
         const profile = profileFor(m.cls, date);
         if (!profile) return { started: true, multiplier: 1, info: null }; // no ramp for this class → steady
         const info = this.rampInfo(profile, m.anchor, date);
-        if (info) return { started: true, multiplier: info.target_multiplier, info };
+        // The exact fraction: target_multiplier is rounded for display and would skew the ₦ target.
+        if (info) {
+          const exact = info.graduation_target_ngn > 0 ? info.daily_target_ngn / info.graduation_target_ngn : 1;
+          return { started: true, multiplier: exact, info };
+        }
         // rampInfo null = not started (n<1) or graduated (n>len); disambiguate.
         const n = this.workingDayN(m.anchor, date, Number(profile.rest_day_of_week || 0));
         if (n < 1) return { started: false, multiplier: 0, info: null };
@@ -344,18 +348,21 @@ export class OnboardingService {
   }
 
   // Called when an operator changes: a rider/driver that is ACTIVE and has a
-  // VEHICLE joins the cohort for the week they reached that state. Idempotent —
-  // never reshuffles an operator that already has a cohort.
+  // VEHICLE joins the cohort for the week they were FIRST activated, not the week the
+  // vehicle arrived: the ramp runs once, and a late vehicle must not restart it.
+  // Idempotent — never reshuffles an operator that already has a cohort.
   async ensureCohortForOperator(operatorId: string, today: string) {
     const op = await this.db.one<any>(
-      "SELECT operator_status, vehicle_id, operator_class, amoeba_id, onboarding_cohort_id FROM ops_operators WHERE operator_id=$1",
+      `SELECT operator_status, vehicle_id, operator_class, amoeba_id, onboarding_cohort_id,
+              to_char(ramp_anchor_date AT TIME ZONE 'Africa/Lagos', 'YYYY-MM-DD') AS first_active
+       FROM ops_operators WHERE operator_id=$1`,
       [operatorId]
     );
     if (!op) return;
     if (op.onboarding_cohort_id) return;
     if (op.operator_status !== "active" || !op.vehicle_id || !op.amoeba_id) return;
     const { cohort_anchor_dow } = await this.getSettings();
-    const startDate = this.cohortAnchorDate(today, cohort_anchor_dow);
+    const startDate = this.cohortAnchorDate(op.first_active || today, cohort_anchor_dow);
     const cohortId = await this.findOrCreateCohort(startDate, op.operator_class || "rider", op.amoeba_id);
     await this.db.exec(
       "UPDATE ops_operators SET onboarding_cohort_id=$2, updated_at=$3 WHERE operator_id=$1",

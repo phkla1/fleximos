@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { completePerson } from "../support/people.mjs";
 
 const port = 4486;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -112,9 +113,10 @@ test("resolving a quarantined driver maps them and replays the retained revenue"
   const amoeba = ((await adminF("/amoeba/v1/amoebas")).body.data || [])[0];
   assert.ok(amoeba, "need a seeded amoeba");
   // A fresh operator with no prior platform registration.
+  const phone = "+234701" + String(Date.now()).slice(-7);
   const person = await adminF("/identity/v1/people", {
     method: "POST", headers: { "Idempotency-Key": randomUUID() },
-    body: JSON.stringify({ display_name: "Resolve Target", phone: "+234701" + String(Date.now()).slice(-7) })
+    body: JSON.stringify({ display_name: "Resolve Target", phone, ...completePerson(phone) })
   });
   const operator = await admin("/ops/v1/operators", {
     method: "POST", headers: { "Idempotency-Key": randomUUID() },

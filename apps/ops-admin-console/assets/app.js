@@ -3101,12 +3101,12 @@ el.docDialog.addEventListener("click", async (event) => {
 // Kept in step with batch-import.service.ts OPERATOR_SPEC / VEHICLE_SPEC.
 const IMPORT_TEMPLATES = {
   personnel: {
-    headers: ["full_name", "phone", "nin", "email"],
-    example: ["Nike Omese", "08030000001", "12345678901", "nike@fleximotion.online"]
+    headers: ["full_name", "phone", "nin", "email", "residential_address"],
+    example: ["Nike Omese", "08030000001", "12345678901", "nike@fleximotion.online", "12 Admiralty Way, Lekki"]
   },
   operators: {
-    headers: ["full_name", "phone", "nin", "email", "operator_type", "amoeba", "site", "operator_class", "start_date", "daily_revenue_target_ngn", "vehicle_plate", "status"],
-    example: ["Ada Obi", "08030000001", "12345678901", "ada@example.com", "rider", "Island", "Lekki Awudu Ekpegha", "rider", "2026-10-20", "", "", "active"]
+    headers: ["full_name", "phone", "nin", "email", "residential_address", "drivers_licence_no", "operator_type", "amoeba", "site", "operator_class", "start_date", "daily_revenue_target_ngn", "vehicle_plate", "status"],
+    example: ["Ada Obi", "08030000001", "12345678901", "ada@example.com", "4 Allen Avenue, Ikeja", "", "rider", "Island", "Lekki Awudu Ekpegha", "rider", "2026-10-20", "", "", "active"]
   },
   vehicles: {
     headers: ["plate", "vehicle_type", "make_model", "color", "powertrain", "tracker_provider", "vin", "amoeba", "assigned_operator", "status"],

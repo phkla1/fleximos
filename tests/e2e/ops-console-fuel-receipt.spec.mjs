@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi } from "../support/e2e-servers.mjs";
 
-const url = "/apps/ops-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510";
-const opsBase = "http://127.0.0.1:4530";
+const url = `/apps/ops-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`;
+const opsBase = opsApi;
 const token = "flexi-dev-service-token";
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 

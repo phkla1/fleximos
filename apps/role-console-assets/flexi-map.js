@@ -4,6 +4,8 @@
 // is never hidden behind a broken map.
 (function () {
   const LAGOS = [6.5244, 3.3792];
+  const LEAFLET = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min";
+  let loading = null;
 
   function markerColor(row) {
     if (row.movement === "moving") return "#157a5c";
@@ -14,6 +16,27 @@
 
   window.flexiMap = {
     available: () => typeof window.L !== "undefined",
+    failed: false,
+
+    // Fetched only when a map is shown: as a page script it held up the whole
+    // app whenever the CDN was slow. Resolves true once usable; a failure can be retried.
+    load() {
+      if (this.available()) return Promise.resolve(true);
+      if (loading) return loading;
+      loading = new Promise((resolve) => {
+        if (!document.querySelector("link[data-leaflet]")) {
+          const css = document.createElement("link");
+          css.rel = "stylesheet"; css.href = `${LEAFLET}.css`; css.dataset.leaflet = "";
+          document.head.prepend(css);
+        }
+        const script = document.createElement("script");
+        script.src = `${LEAFLET}.js`;
+        script.onload = () => resolve(true);
+        script.onerror = () => { script.remove(); resolve(false); };
+        document.head.append(script);
+      }).then((ok) => { this.failed = !ok; loading = null; return ok; });
+      return loading;
+    },
 
     mount(elementId) {
       if (!this.available()) return null;

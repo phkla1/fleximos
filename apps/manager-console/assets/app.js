@@ -4,6 +4,7 @@ const state = {
   vehiclePositions: { positions: [], no_feed: [] }, controlActions: [], integrationStatus: [],
   checkins: [], dateFrom: null, dateTo: null,
   hospitals: null,
+  accidents: [], sos: [],
   topAwards: [], bonusPayable: 0, deviations: [],
   approvals: [], canApprove: false,
   operatingDate: null
@@ -12,6 +13,7 @@ const ids = [
   "connectionText", "dateFrom", "dateTo", "activeCount", "liveCount", "checkedInCount", "liveContext", "revenueTotal", "expectedContext",
   "grossPnl", "pnlContext", "escalationCount", "escalationContext", "notice", "updatedLabel", "teamPortfolio",
   "escalationSummary", "escalationList", "incidentList", "fleetFollowups",
+  "sosList", "accidentList", "overruleDialog", "overruleForm", "overruleContext", "overruleNotice",
   "pnlRangeLabel", "pnlTotals", "pnlList", "fuelOverspendList", "expenseForm", "expenseList",
   "leaderboardList", "leaderboardIntro", "dataQualityPanel", "reportList", "actionDialog", "dialogTitle", "dialogContext", "dialogNotes",
   "fleetMap", "fleetMapStatus", "fleetNoFeed", "controlActionList",
@@ -204,6 +206,7 @@ let fleetMapInstance = null;
 
 function renderFleetMap() {
   const { positions, no_feed: noFeed } = state.vehiclePositions;
+  if (!window.flexiMap?.available()) window.flexiMap?.load().then((ok) => (ok ? renderFleetMap() : null));
   if (window.flexiMap?.available() && !fleetMapInstance) {
     fleetMapInstance = window.flexiMap.mount("fleetMap");
   }
@@ -216,7 +219,7 @@ function renderFleetMap() {
     fleetMapInstance.invalidate();
   }
   el.fleetMapStatus.textContent = positions.length
-    ? `${positions.length} of ${positions.length + noFeed.length} active vehicles reporting${window.flexiMap?.available() ? "" : " — map library unavailable"}`
+    ? `${positions.length} of ${positions.length + noFeed.length} active vehicles reporting${window.flexiMap?.available() ? "" : window.flexiMap?.failed ? " — map unavailable" : " — loading map"}`
     : "No tracker connector is reporting positions yet.";
   el.fleetNoFeed.innerHTML = noFeed.length ? noFeed.map((row) => `
     <article class="data-row">
@@ -260,7 +263,7 @@ function renderHospitalLayer() {
   const on = el.hospitalToggle.checked;
   el.hospitalTypeFilter.hidden = !on;
   if (!fleetMapInstance) {
-    el.hospitalMapStatus.textContent = on && !window.flexiMap?.available() ? "Map library unavailable." : "";
+    el.hospitalMapStatus.textContent = on && window.flexiMap?.failed ? "Map unavailable." : "";
     return;
   }
   if (!on) { fleetMapInstance.showReference(false); el.hospitalMapStatus.textContent = ""; return; }
@@ -338,15 +341,69 @@ el.approvalsList?.addEventListener("click", async (event) => {
   }
 });
 
+const faultText = { at_fault: "At fault", not_at_fault: "Not at fault", undetermined: "Can't be determined" };
+
+function renderAccidents(undecided) {
+  const settled = state.accidents.filter((item) => item.effective_fault);
+  el.accidentList.innerHTML = state.accidents.length ? [...undecided, ...settled].slice(0, 20).map((accident) => `
+    <article class="data-row alert ${!accident.effective_fault && accident.severity !== "minor" ? "critical" : ""}">
+      <div><strong>${escapeHtml(personName(accident.person_id))} · ${escapeHtml(accident.severity)}</strong><small>${escapeHtml(amoebaName(accident.amoeba_id))} · ${new Date(accident.occurred_at).toLocaleString("en-NG", { timeZone: "Africa/Lagos" })}</small></div>
+      <div><strong>${escapeHtml(accident.description || "No description")}</strong><small>${escapeHtml(accident.location_desc || "")}</small>${evidenceChips(accident.media_ids)}</div>
+      <div><strong>Supervisor: ${accident.fault ? faultText[accident.fault].toLowerCase() : "not decided yet"}</strong>${accident.fault_reason ? `<small>“${escapeHtml(accident.fault_reason)}”</small>` : ""}</div>
+      <div>${accident.final_fault ? `<strong>Manager: ${faultText[accident.final_fault].toLowerCase()}</strong>` : ""}${accident.override_reason ? `<small>“${escapeHtml(accident.override_reason)}”</small>` : ""}</div>
+      <div class="row-actions"><button class="secondary" data-overrule="${escapeHtml(accident.accident_id)}">${accident.final_fault ? "Change" : "Overrule"}</button></div>
+    </article>`).join("") : '<div class="empty">No accidents reported in scope.</div>';
+}
+
+let overruling = null;
+document.addEventListener("click", async (event) => {
+  if (event.target.closest("[data-close-overrule]")) return el.overruleDialog.close();
+  const overrule = event.target.closest("[data-overrule]");
+  if (overrule) {
+    overruling = state.accidents.find((item) => item.accident_id === overrule.dataset.overrule);
+    el.overruleForm.reset();
+    el.overruleNotice.textContent = "";
+    el.overruleContext.textContent = `${personName(overruling.person_id)} · ${overruling.severity} · supervisor: ${overruling.fault ? faultText[overruling.fault].toLowerCase() : "not decided yet"}`;
+    return el.overruleDialog.showModal();
+  }
+  const answer = event.target.closest("[data-answer-sos]");
+  if (!answer) return;
+  answer.disabled = true;
+  try {
+    await ops(`/ops/v1/sos/${answer.dataset.answerSos}/acknowledge`, { method: "POST", headers: { "Idempotency-Key": key("manager-sos") }, body: "{}" });
+    await refresh();
+  } catch (error) { answer.disabled = false; showError(error); }
+});
+
+el.overruleForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = el.overruleForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    await ops(`/ops/v1/accidents/${overruling.accident_id}/override`, {
+      method: "POST",
+      headers: { "Idempotency-Key": key("manager-overrule") },
+      body: JSON.stringify(Object.fromEntries(new FormData(el.overruleForm)))
+    });
+    el.overruleDialog.close();
+    await refresh();
+  } catch (error) { el.overruleNotice.textContent = error.message; }
+  finally { unlockSubmitButtons(); button.disabled = false; }
+});
+
 function renderEscalations() {
   const queue = state.escalations;
   if (!queue) return;
-  const totalActionable = queue.counts.escalated_alerts + queue.counts.open_incidents
+  const unansweredSos = state.sos.filter((item) => !item.acknowledged_at);
+  const undecided = state.accidents.filter((item) => !item.effective_fault);
+  const totalActionable = unansweredSos.length + undecided.length + queue.counts.escalated_alerts + queue.counts.open_incidents
     + queue.counts.overdue_inspections + queue.counts.missing_closeouts_today + queue.counts.open_maintenance_reports;
   el.escalationCount.textContent = totalActionable;
   el.escalationContext.textContent = `${queue.counts.escalated_alerts} alerts · ${queue.counts.open_incidents} incidents`;
 
   const summaryTiles = [
+    ["Unanswered SOS", unansweredSos.length, unansweredSos.length ? "metric-risk" : "metric-good"],
+    ["Accidents undecided", undecided.length, undecided.length ? "metric-unconfigured" : "metric-good"],
     ["Escalated alerts", queue.counts.escalated_alerts, queue.counts.escalated_alerts ? "metric-risk" : "metric-good"],
     ["Open incidents", queue.counts.open_incidents, queue.counts.high_severity_incidents_unacknowledged ? "metric-risk" : queue.counts.open_incidents ? "metric-unconfigured" : "metric-good"],
     ["Overdue inspections", queue.counts.overdue_inspections, queue.counts.overdue_inspections ? "metric-unconfigured" : "metric-good"],
@@ -356,6 +413,16 @@ function renderEscalations() {
   ];
   el.escalationSummary.innerHTML = summaryTiles.map(([name, value, cls]) =>
     `<article class="${cls}"><span>${name}</span><strong>${value}</strong></article>`).join("");
+
+  el.sosList.innerHTML = unansweredSos.map((sos) => `
+    <article class="data-row alert critical">
+      <div><strong>🆘 SOS — ${escapeHtml(personName(sos.person_id))}</strong><small>${escapeHtml(amoebaName(sos.amoeba_id))}${sos.vehicle_plate ? ` · ${escapeHtml(sos.vehicle_plate)}` : ""}</small></div>
+      <div><span class="row-label">Sent</span><strong>${new Date(sos.raised_at).toLocaleString("en-NG")}</strong></div>
+      <div><span class="row-label">Location</span>${sos.gps_lat === null ? "<strong>Not shared</strong>" : `<a href="https://maps.google.com/?q=${Number(sos.gps_lat)},${Number(sos.gps_lng)}" target="_blank" rel="noopener">See on map</a>`}</div>
+      <div><span class="pill open">Not answered</span></div>
+      <div class="row-actions"><button data-answer-sos="${escapeHtml(sos.sos_id)}">Answer</button></div>
+    </article>`).join("");
+  renderAccidents(undecided);
 
   el.escalationList.innerHTML = queue.escalated_alerts.length ? queue.escalated_alerts.map((alert) => `
     <article class="data-row alert ${Number(alert.tier) >= 3 || alert.escalated_at ? "critical" : ""}">
@@ -821,7 +888,7 @@ async function refresh({ allowClamp = false } = {}) {
     state.amoebas.map((amoeba) => `<option value="${escapeHtml(amoeba.amoeba_id)}">${escapeHtml(amoeba.name)}</option>`).join("");
 
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
-  const [board, alerts, reports, escalations, vehiclePositions, controlActions, integrationStatus, deliveryBatches, deliveryExceptions, checkins, awardsRes, deviationsRes, attendanceSummaryRes] = await Promise.all([
+  const [board, alerts, reports, escalations, vehiclePositions, controlActions, integrationStatus, deliveryBatches, deliveryExceptions, checkins, awardsRes, deviationsRes, attendanceSummaryRes, accidents, sos] = await Promise.all([
     ops(`/ops/v1/team-board?${range}`), ops(`/ops/v1/alerts?${range}`),
     ops(`/ops/v1/daily-reports?${range}`), ops("/ops/v1/escalations"),
     ops("/ops/v1/vehicle-positions").catch(() => ({ positions: [], no_feed: [] })),
@@ -832,7 +899,9 @@ async function refresh({ allowClamp = false } = {}) {
     ops(`/ops/v1/checkins?${range}`).catch(() => ({ data: [] })),
     ops(`/ops/v1/top-performer/awards?${range}`).catch(() => ({ data: [], total_payable_ngn: 0 })),
     ops(`/ops/v1/onboarding/mode-deviations?record_date=${dateTo}`).catch(() => ({ data: [] })),
-    ops(`/ops/v1/attendance-summary?${range}`).catch(() => null)
+    ops(`/ops/v1/attendance-summary?${range}`).catch(() => null),
+    ops("/ops/v1/accidents"),
+    ops("/ops/v1/sos")
   ]);
   Object.assign(state, {
     board: board.data, alerts: alerts.data, reports: reports.data, escalations,
@@ -842,7 +911,8 @@ async function refresh({ allowClamp = false } = {}) {
     integrationStatus: integrationStatus.integrations || [],
     topAwards: awardsRes.data || [], bonusPayable: Number(awardsRes.total_payable_ngn || 0),
     deviations: deviationsRes.data || [],
-    attendanceSummary: attendanceSummaryRes
+    attendanceSummary: attendanceSummaryRes,
+    accidents: accidents.data, sos: sos.data
   });
   await loadPnlAndLeaderboard();
   render();

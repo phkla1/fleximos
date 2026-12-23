@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi } from "../support/e2e-servers.mjs";
 
-const url = "/apps/ops-admin-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510";
+const url = `/apps/ops-admin-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`;
 // A tiny but valid-looking PDF payload.
 const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 

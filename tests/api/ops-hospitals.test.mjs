@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { completePerson } from "../support/people.mjs";
 
 const port = 4472;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -128,11 +129,11 @@ test("deactivating a facility drops it from the active list", async () => {
 test("importing hospitals requires a system admin", async () => {
   const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "hosp-person-op" },
-    body: JSON.stringify({ display_name: "Plain Op", phone: "08050000090" })
+    body: JSON.stringify({ display_name: "Plain Op", phone: "08050000090", ...completePerson("08050000090") })
   }).then((r) => r.json());
   const user = await fetch(`${foundationBaseUrl}/identity/v1/users`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "hosp-user-op" },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   }).then((r) => r.json());
   const login = await fetch(`${foundationBaseUrl}/identity/v1/auth/login`, {
     method: "POST", headers: { "Content-Type": "application/json" },

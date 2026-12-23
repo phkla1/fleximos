@@ -1,4 +1,4 @@
-const cacheName = "fleximotion-driver-v4";
+const cacheName = "fleximotion-driver-v6";
 const assets = ["./", "./index.html", "./assets/styles.css", "./assets/app.js", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -21,7 +21,7 @@ self.addEventListener("push", (event) => {
   const options = {
     body: data.body || "Your supervisor has your request.",
     data: data.data || {},
-    tag: (data.data && data.data.incident_id) || "sos-ack",
+    tag: (data.data && (data.data.sos_id || data.data.accident_id || data.data.incident_id)) || "sos-ack",
     renotify: true,
     requireInteraction: true,
     vibrate: [200, 100, 200]

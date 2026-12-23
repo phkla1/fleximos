@@ -11,6 +11,9 @@ const state = {
   hospitals: null,
   mileageReconciliations: [],
   incidents: [],
+  accidents: [],
+  accidentConfig: null,
+  sos: [],
   inspections: [],
   compliance: null,
   maintenance: [],
@@ -38,6 +41,8 @@ const el = Object.fromEntries([
   "dialogNotes", "confirmActionButton", "fuelIssueForm", "mileageList", "fuelIssueList",
   "fuelReceiptDialog", "fuelReceiptContext", "fuelReceiptExisting", "fuelReceiptFile",
   "fuelReceiptPpu", "fuelReceiptTotal", "fuelReceiptResult", "fuelReceiptSave",
+  "sosList", "accidentList", "accidentLabel", "accidentForm", "accidentDialog", "accidentFileDialog", "accidentFileNotice",
+  "accidentReviewForm", "accidentFacts", "accidentImpact", "accidentReviewNotice",
   "incidentList", "inspectionForm", "inspectionList", "inspectionComplianceLabel",
   "maintenanceForm", "maintenanceList", "alertList", "alertFilter",
   "topActions", "conditionGrid", "carRevenueChip", "bikeRevenueChip",
@@ -176,7 +181,7 @@ const timeOf = (value) => new Date(value).toLocaleTimeString("en-NG", { hour: "2
 // capture="environment" so phones open the camera directly (not the
 // gallery); captured_at is stamped at capture time and the server can
 // enforce a freshness window via MEDIA_STRICT_CAPTURE.
-const stagedPhotos = { inspection: null, maintenance: null, dexception: null, sincident: null };
+const stagedPhotos = { inspection: null, maintenance: null, dexception: null, sincident: null, saccident: null };
 
 function compressPhoto(file) {
   return new Promise((resolve, reject) => {
@@ -347,8 +352,14 @@ const round1 = (value) => Math.round(value * 10) / 10;
 // Incidents counted and costed for contribution are scoped to the selected
 // range by occurred_at — the day the incident happened — so they line up with
 // the range-scoped fuel and maintenance figures rather than a lifetime total.
+// Accidents are their own record now, but they still count and cost the same here.
 function incidentsInRange() {
-  return state.incidents.filter((incident) => {
+  const accidents = state.accidents.map((accident) => ({
+    operator_id: accident.operator_id,
+    occurred_at: accident.occurred_at,
+    cost_implication_ngn: accident.vehicle_damage_cost_ngn
+  }));
+  return [...state.incidents, ...accidents].filter((incident) => {
     const day = String(incident.occurred_at).slice(0, 10);
     return day >= state.dateFrom && day <= state.dateTo;
   });
@@ -583,6 +594,8 @@ function closeoutChecklist(analysis) {
   return [
     { id: "alerts", label: "Unresolved alerts", count: openAlerts.length, criticalCount: criticalAlerts.length, tab: "alerts" },
     { id: "deliveries", label: "Delivery exceptions / open batches", count: openDeliveryExceptions + unclosedBatches, criticalCount: 0, tab: "deliveries" },
+    { id: "sos", label: "Unanswered SOS", count: unansweredSos().length, criticalCount: unansweredSos().length, tab: "field" },
+    { id: "accidents", label: "Accidents waiting for your fault decision", count: undecidedAccidents().length, criticalCount: 0, tab: "field" },
     { id: "incidents", label: "Open incidents", count: openIncidents.length, criticalCount: criticalIncidents.length, tab: "field" },
     { id: "inspections", label: "Overdue inspections", count: overdueInspections.length, criticalCount: 0, tab: "field" },
     { id: "fuel", label: "Fuel / charge not confirmed", count: unconfirmedFuel.length, criticalCount: 0, tab: "fuel" },
@@ -591,8 +604,28 @@ function closeoutChecklist(analysis) {
   ];
 }
 
+const unansweredSos = () => state.sos.filter((item) => !item.acknowledged_at);
+const undecidedAccidents = () => state.accidents.filter((item) => !item.effective_fault);
+
 function topActionCandidates(analysis) {
   const actions = [];
+  for (const sos of unansweredSos()) {
+    actions.push({
+      weight: 1000,
+      tone: "red",
+      label: `🆘 SOS — ${personName(sos.person_id)} needs help now`,
+      button: `<button type="button" data-answer-sos="${escapeHtml(sos.sos_id)}">Answer</button>`
+    });
+  }
+  const waiting = undecidedAccidents();
+  if (waiting.length) {
+    actions.push({
+      weight: waiting.some((item) => item.severity === "major" || item.injuries !== "none") ? 900 : 95,
+      tone: waiting.some((item) => item.severity === "major" || item.injuries !== "none") ? "red" : "yellow",
+      label: `${waiting.length} accident${waiting.length === 1 ? "" : "s"} waiting for your fault decision`,
+      button: `<button type="button" data-goto-tab="field">Review</button>`
+    });
+  }
   for (const alert of state.alerts.filter((item) => item.resolution_status === "open").sort((a, b) => b.tier - a.tier).slice(0, 3)) {
     actions.push({
       weight: 100 + Number(alert.tier) * 10,
@@ -698,7 +731,7 @@ function renderHospitalLayer() {
   if (!boardMapInstance) {
     // No live map (Leaflet unavailable): the control still reflects state, but
     // there is nothing to plot onto.
-    el.hospitalMapStatus.textContent = on && !window.flexiMap?.available() ? "Map library unavailable." : "";
+    el.hospitalMapStatus.textContent = on && window.flexiMap?.failed ? "Map unavailable." : "";
     return;
   }
   if (!on) { boardMapInstance.showReference(false); el.hospitalMapStatus.textContent = ""; return; }
@@ -731,6 +764,7 @@ function positionRow(row) {
 function renderVehicleMap() {
   const { positions, no_feed: noFeed } = state.vehiclePositions;
   const usingLeaflet = window.flexiMap?.available();
+  if (!usingLeaflet && !el.boardMapView.hidden) window.flexiMap?.load().then((ok) => (ok ? renderVehicleMap() : null));
   if (usingLeaflet && !boardMapInstance && !el.boardMapView.hidden) {
     boardMapInstance = window.flexiMap.mount("vehicleMap");
   }
@@ -747,7 +781,7 @@ function renderVehicleMap() {
   }).join("") : "";
 
   el.mapStatus.textContent = positions.length
-    ? `${positions.length} vehicle${positions.length === 1 ? "" : "s"} reporting a position${usingLeaflet ? "" : " — map library unavailable, showing the list only"}.`
+    ? `${positions.length} vehicle${positions.length === 1 ? "" : "s"} reporting a position${usingLeaflet ? "" : window.flexiMap?.failed ? " — map unavailable, showing the list only" : " — loading map"}.`
     : "No vehicle in your amoeba is reporting a position yet — tracker feeds appear here as they connect.";
   el.mapPositionList.innerHTML = positions.map(positionRow).join("");
   el.mapNoFeed.innerHTML = noFeed.length ? noFeed.map((row) => `
@@ -897,7 +931,7 @@ function renderCockpit(analysis) {
       <strong>${condition.count}</strong><span>${escapeHtml(condition.label)}</span>
     </button>`).join("");
 
-  const openAlertCount = state.alerts.filter((alert) => alert.resolution_status === "open").length;
+  const openAlertCount = state.alerts.filter((alert) => alert.resolution_status === "open").length + unansweredSos().length;
   el.alertDockBadge.hidden = !openAlertCount;
   el.alertDockBadge.textContent = openAlertCount;
 }
@@ -1152,13 +1186,18 @@ function renderAlerts() {
     return map;
   }, new Map()).entries()].sort((a, b) => b[1].length - a[1].length);
 
-  // SOS/incidents are a separate stream (operator "Get support now" posts an
-  // incident) that also lives on Field — but the most urgent events belong on
-  // Alerts too, so open incidents lead the list unless filtered to resolved.
+  // SOS and incidents are separate streams that live on Field — but the most
+  // urgent events belong on Alerts too, so they lead the list unless filtered
+  // to resolved.
+  const sosGroup = (filter !== "resolved" && unansweredSos().length) ? `
+    <details class="board-group tone-red" open>
+      <summary><span class="group-count">${unansweredSos().length}</span>SOS<small>needs an answer now</small></summary>
+      <div class="alert-list">${unansweredSos().map(sosRow).join("")}</div>
+    </details>` : "";
   const openIncidents = (state.incidents || []).filter((item) => item.status !== "resolved");
   const incidentGroup = (filter !== "resolved" && openIncidents.length) ? `
     <details class="board-group tone-red" open>
-      <summary><span class="group-count">${openIncidents.length}</span>SOS / incidents<small>operator-raised · also on Field</small></summary>
+      <summary><span class="group-count">${openIncidents.length}</span>Incidents<small>operator-raised · also on Field</small></summary>
       <div class="alert-list">${openIncidents.map((item) => incidentAlertRow(item)).join("")}</div>
     </details>` : "";
 
@@ -1172,10 +1211,225 @@ function renderAlerts() {
       </details>`;
   }).join("");
 
-  el.alertList.innerHTML = (incidentGroup + alertGroups) || `<div class="empty">No alerts or incidents match this view.</div>`;
+  el.alertList.innerHTML = (sosGroup + incidentGroup + alertGroups) || `<div class="empty">No alerts or incidents match this view.</div>`;
 }
 
+/* ---------- SOS + accidents ---------- */
+
+const mapLink = (row) => row.gps_lat === null || row.gps_lat === undefined ? ""
+  : `<a href="https://maps.google.com/?q=${Number(row.gps_lat)},${Number(row.gps_lng)}" target="_blank" rel="noopener">See on map</a>`;
+const dateTimeOf = (value) => new Date(value).toLocaleString("en-NG", {
+  timeZone: "Africa/Lagos", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+});
+const faultText = { at_fault: "At fault", not_at_fault: "Not at fault", undetermined: "Can't be determined" };
+const injuryText = { none: "No injuries", rider: "Rider hurt", third_party: "Third party hurt", both: "Rider and third party hurt" };
+
+function sosRow(sos) {
+  const phone = personPhone(sos.person_id);
+  return `
+    <article class="alert-row ${sos.acknowledged_at ? "tier-0" : "tier-3"}">
+      <div><strong>🆘 ${escapeHtml(personName(sos.person_id))}</strong><small>${sos.vehicle_plate ? `${escapeHtml(sos.vehicle_plate)} · ` : ""}${dateTimeOf(sos.raised_at)}</small></div>
+      <div><span class="row-label">Location</span>${mapLink(sos) || "<strong>Not shared</strong>"}</div>
+      <div><span class="pill ${sos.acknowledged_at ? "resolved" : "open"}">${sos.acknowledged_at ? `Answered ${timeOf(sos.acknowledged_at)}` : "Not answered"}</span></div>
+      <div class="row-actions">
+        ${sos.acknowledged_at ? "" : `<button type="button" data-answer-sos="${escapeHtml(sos.sos_id)}">Answer — help is coming</button>`}
+        ${phone ? `<a class="call-button" href="tel:${escapeHtml(phone)}">📞 Call</a>` : ""}
+        <button type="button" class="secondary" data-report-accident="${escapeHtml(sos.sos_id)}">Report accident</button>
+      </div>
+    </article>`;
+}
+
+function accidentRow(accident) {
+  const decided = Boolean(accident.effective_fault);
+  const overruled = Boolean(accident.final_fault);
+  const reason = overruled ? accident.override_reason : accident.fault_reason;
+  const points = Number(accident.points || 0);
+  const tier = !decided ? (accident.severity === "minor" ? "tier-1" : "tier-3") : "tier-0";
+  return `
+    <article class="alert-row ${tier}">
+      <div><strong>${escapeHtml(personName(accident.person_id))} · ${escapeHtml(accident.severity)}</strong><small>${accident.vehicle_plate ? `${escapeHtml(accident.vehicle_plate)} · ` : ""}${dateTimeOf(accident.occurred_at)}</small></div>
+      <div><span class="row-label">${escapeHtml(injuryText[accident.injuries] || "")}</span><strong>${escapeHtml(accident.description || "No description")}</strong><small>${escapeHtml(accident.location_desc || "")} ${mapLink(accident)}</small></div>
+      <div><span class="pill ${decided ? "resolved" : "open"}">${decided ? faultText[accident.effective_fault] : "Needs your decision"}</span>
+        <small class="subtle">${[
+          overruled ? "manager's decision" : "",
+          points ? `${points} point${points === 1 ? "" : "s"}` : "",
+          accident.vehicle_damage_cost_ngn ? `damage ${money(accident.vehicle_damage_cost_ngn)}` : "",
+          accident.status === "closed" ? "closed" : ""
+        ].filter(Boolean).join(" · ")}</small>${reason ? `<small class="subtle">“${escapeHtml(reason)}”</small>` : ""}${evidenceChips(accident.media_ids)}</div>
+      <div class="row-actions">
+        ${!overruled && accident.status === "open" ? `<button type="button" ${decided ? 'class="secondary"' : ""} data-review-accident="${escapeHtml(accident.accident_id)}">${decided ? "Change decision" : "Review"}</button>` : ""}
+        ${decided && accident.status === "open" ? `<button type="button" class="secondary" data-close-case="${escapeHtml(accident.accident_id)}">Close case</button>` : ""}
+      </div>
+    </article>`;
+}
+
+function renderSosAndAccidents() {
+  el.sosList.innerHTML = state.sos.length ? state.sos.map(sosRow).join("")
+    : `<div class="empty">No SOS in the last 24 hours.</div>`;
+  const waiting = undecidedAccidents();
+  el.accidentLabel.textContent = waiting.length ? `${waiting.length} waiting for your decision` : "Nothing waiting";
+  const settled = state.accidents.filter((item) => item.effective_fault);
+  el.accidentList.innerHTML = state.accidents.length ? [...waiting, ...settled].slice(0, 20).map(accidentRow).join("")
+    : `<div class="empty">No accidents reported in your amoeba.</div>`;
+  const rider = el.accidentForm.elements.operator_id;
+  const chosen = rider.value;
+  rider.innerHTML = `<option value="">Choose…</option>` + state.operators.map((operator) =>
+    `<option value="${escapeHtml(operator.operator_id)}">${escapeHtml(personName(operator.person_id))}</option>`).join("");
+  if (chosen) rider.value = chosen;
+}
+
+// What this decision would do to the rider's ₦ bonus, before it is saved.
+let reviewingAccident = null;
+function renderAccidentImpact() {
+  const cfg = state.accidentConfig;
+  const { fault, severity } = Object.fromEntries(new FormData(el.accidentReviewForm));
+  if (!cfg || !fault || !reviewingAccident) { el.accidentImpact.textContent = ""; return; }
+  if (fault !== "at_fault") { el.accidentImpact.textContent = "No effect on the accident-free bonus."; return; }
+  const month = (value) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit" }).format(new Date(value));
+  const others = state.accidents.filter((item) => item.operator_id === reviewingAccident.operator_id
+    && item.accident_id !== reviewingAccident.accident_id && month(item.occurred_at) === month(reviewingAccident.occurred_at));
+  const total = others.reduce((sum, item) => sum + Number(item.points || 0), 0) + Number(cfg[`points_${severity}`]);
+  const outright = cfg.major_forfeits_outright && [severity, ...others.filter((item) => item.points).map((item) => item.severity)].includes("major");
+  el.accidentImpact.textContent = outright || total >= Number(cfg.forfeit_points)
+    ? `${total} fault points for the month: the rider loses the accident-free bonus.`
+    : `${total} of ${cfg.forfeit_points} fault points for the month: the rider keeps the bonus.`;
+}
+
+function openAccidentReview(accidentId) {
+  const accident = state.accidents.find((item) => item.accident_id === accidentId);
+  if (!accident) return;
+  reviewingAccident = accident;
+  el.accidentFacts.innerHTML = `
+    <strong>${escapeHtml(personName(accident.person_id))}${accident.vehicle_plate ? ` · ${escapeHtml(accident.vehicle_plate)}` : ""}</strong>
+    <span>${dateTimeOf(accident.occurred_at)} · ${escapeHtml(accident.location_desc || "No location given")} ${mapLink(accident)}</span>
+    <span>${escapeHtml(injuryText[accident.injuries] || "")} · reported by ${escapeHtml(accident.reporter_role)}</span>
+    <p>${escapeHtml(accident.description || "No description")}</p>${evidenceChips(accident.media_ids)}`;
+  const form = el.accidentReviewForm.elements;
+  form.fault.value = accident.fault || "";
+  form.severity.value = accident.severity;
+  form.fault_reason.value = accident.fault_reason || "";
+  form.vehicle_damage_cost_ngn.value = accident.vehicle_damage_cost_ngn ?? "";
+  form.police_report_ref.value = accident.police_report_ref || "";
+  el.accidentReviewNotice.textContent = "";
+  renderAccidentImpact();
+  el.accidentDialog.showModal();
+  // Opening the case is what tells the rider it is being looked at.
+  if (accident.review_status === "reported") {
+    ops(`/ops/v1/accidents/${accidentId}`, {
+      method: "PATCH", headers: { "Idempotency-Key": key("accident-open") }, body: JSON.stringify({ review_status: "under_review" })
+    }).catch(() => {});
+  }
+}
+
+el.accidentReviewForm.addEventListener("change", renderAccidentImpact);
+el.accidentReviewForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = el.accidentReviewForm.querySelector('button[type="submit"]');
+  const values = Object.fromEntries(new FormData(el.accidentReviewForm));
+  const url = `/ops/v1/accidents/${reviewingAccident.accident_id}`;
+  button.disabled = true;
+  el.accidentReviewNotice.textContent = "";
+  try {
+    await ops(url, {
+      method: "PATCH",
+      headers: { "Idempotency-Key": key("accident-details") },
+      body: JSON.stringify({ vehicle_damage_cost_ngn: values.vehicle_damage_cost_ngn, police_report_ref: values.police_report_ref })
+    });
+    await ops(`${url}/fault`, {
+      method: "POST",
+      headers: { "Idempotency-Key": key("accident-fault") },
+      body: JSON.stringify({ fault: values.fault, severity: values.severity, fault_reason: values.fault_reason })
+    });
+    el.accidentDialog.close();
+    await refresh("Fault decision saved. The rider can see it.");
+  } catch (error) {
+    el.accidentReviewNotice.textContent = error.message;
+  } finally { unlockSubmitButtons(); button.disabled = false; }
+});
+
+// Opened from an SOS, the rider, time and place come from the signal itself: the
+// rider may be in no state to tell anyone.
+const lagosInput = (value) => new Date(new Date(value).getTime() + 3600000).toISOString().slice(0, 16);
+let reportingSos = null;
+function openAccidentReport(sosId) {
+  const form = el.accidentForm.elements;
+  reportingSos = state.sos.find((item) => item.sos_id === sosId) || null;
+  el.accidentForm.reset();
+  stagedPhotos.saccident = null;
+  document.querySelector('[data-photo-status="saccident"]').textContent = "";
+  el.accidentFileNotice.textContent = "";
+  form.occurred_at.max = lagosInput(Date.now());
+  form.occurred_at.value = lagosInput(reportingSos?.raised_at || Date.now());
+  form.operator_id.value = reportingSos?.operator_id || "";
+  if (reportingSos && mapLink(reportingSos)) form.location_desc.value = "Where the SOS was sent from";
+  el.accidentFileDialog.showModal();
+}
+
+el.accidentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(el.accidentForm));
+  // The signal's position only holds while the report is still about its rider.
+  const fromSos = reportingSos?.operator_id === values.operator_id ? reportingSos : null;
+  el.accidentFileNotice.textContent = "";
+  try {
+    const mediaIds = await uploadStagedPhoto("saccident", "incident_evidence");
+    await ops("/ops/v1/accidents", {
+      method: "POST",
+      headers: { "Idempotency-Key": key("saccident") },
+      body: JSON.stringify({
+        operator_id: values.operator_id,
+        reporter_role: "supervisor",
+        occurred_at: `${values.occurred_at}:00+01:00`,
+        location_desc: values.location_desc,
+        severity: values.severity,
+        injuries: values.injuries,
+        description: values.description,
+        gps_lat: fromSos?.gps_lat ?? null,
+        gps_lng: fromSos?.gps_lng ?? null,
+        media_ids: mediaIds
+      })
+    });
+    el.accidentFileDialog.close();
+    await refresh("Accident reported. Decide fault when you have the facts.");
+  } catch (error) {
+    unlockSubmitButtons();
+    if (el.accidentFileDialog.open) el.accidentFileNotice.textContent = error.message;
+    else showError(error);
+  }
+});
+
+document.addEventListener("click", async (event) => {
+  const report = event.target.closest("[data-report-accident]");
+  if (report) return openAccidentReport(report.dataset.reportAccident);
+  if (event.target.closest("[data-close-report]")) return el.accidentFileDialog.close();
+  const review = event.target.closest("[data-review-accident]");
+  if (review) return openAccidentReview(review.dataset.reviewAccident);
+  if (event.target.closest("[data-close-accident]")) {
+    el.accidentDialog.close();
+    return refresh(undefined, { quiet: true }).catch(() => {});
+  }
+  const answer = event.target.closest("[data-answer-sos]");
+  const closeCase = event.target.closest("[data-close-case]");
+  if (!answer && !closeCase) return;
+  const button = answer || closeCase;
+  button.disabled = true;
+  try {
+    if (answer) {
+      await ops(`/ops/v1/sos/${answer.dataset.answerSos}/acknowledge`, {
+        method: "POST", headers: { "Idempotency-Key": key("sos-answer") }, body: "{}"
+      });
+      await refresh("SOS answered. The rider has been told help is coming.");
+    } else {
+      await ops(`/ops/v1/accidents/${closeCase.dataset.closeCase}`, {
+        method: "PATCH", headers: { "Idempotency-Key": key("accident-close") }, body: JSON.stringify({ status: "closed" })
+      });
+      await refresh("Accident closed.");
+    }
+  } catch (error) { button.disabled = false; showError(error); }
+});
+
 function renderField() {
+  renderSosAndAccidents();
   el.incidentForm.elements.operator_id.innerHTML = state.operators.map((operator) =>
     `<option value="${escapeHtml(operator.operator_id)}">${escapeHtml(personName(operator.person_id))}</option>`).join("");
   el.incidentList.innerHTML = state.incidents.length ? state.incidents.map((incident) => {
@@ -2110,7 +2364,7 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
   el.dateTo.value = dateTo;
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
   const operatingDate = dateTo;
-  const [teamBoard, pacing, alerts, fuelIssues, mileageReconciliations, incidents, inspections, compliance, maintenance, vehicles, closeouts, deliveryBatches, deliveryAssignments, deliveryExceptions, deliveryCustomers, revenueSources, deliveryStops, deliverySummary, vehiclePositions, integrationStatus, attendanceCheckins, leaderboardPage, topAwards, modeDeviations, attendancePolicy, attendanceSummary] = await Promise.all([
+  const [teamBoard, pacing, alerts, fuelIssues, mileageReconciliations, incidents, inspections, compliance, maintenance, vehicles, closeouts, deliveryBatches, deliveryAssignments, deliveryExceptions, deliveryCustomers, revenueSources, deliveryStops, deliverySummary, vehiclePositions, integrationStatus, attendanceCheckins, leaderboardPage, topAwards, modeDeviations, attendancePolicy, attendanceSummary, accidents, accidentConfig, sos] = await Promise.all([
     ops(`/ops/v1/team-board?${range}`),
     ops(`/ops/v1/pacing?record_date=${operatingDate}`).catch(() => ({ data: [] })),
     ops(`/ops/v1/alerts?${range}`),
@@ -2136,7 +2390,10 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     ops(`/ops/v1/top-performer/awards?record_date=${operatingDate}`).catch(() => ({ data: [] })),
     ops(`/ops/v1/onboarding/mode-deviations?record_date=${operatingDate}`).catch(() => ({ data: [] })),
     ops("/ops/v1/attendance-policy").catch(() => null),
-    ops(`/ops/v1/attendance-summary?${range}`).catch(() => null)
+    ops(`/ops/v1/attendance-summary?${range}`).catch(() => null),
+    ops("/ops/v1/accidents"),
+    ops("/ops/v1/accidents/config"),
+    ops("/ops/v1/sos")
   ]);
   const assignedAmoebas = new Set(assigned.map((operator) => operator.amoeba_id));
   const scopedVehicles = vehicles.data.filter((vehicle) => vehicle.status === "active" && assignedAmoebas.has(vehicle.amoeba_id));
@@ -2159,6 +2416,9 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     fuelIssues: fuelIssues.data.filter((record) => assignedIds.has(record.operator_id)),
     mileageReconciliations: mileageReconciliations.data.filter((record) => assignedIds.has(record.operator_id)),
     incidents: incidents.data.filter((incident) => assignedIds.has(incident.operator_id)),
+    accidents: accidents.data.filter((accident) => assignedIds.has(accident.operator_id)),
+    accidentConfig,
+    sos: sos.data.filter((item) => assignedIds.has(item.operator_id)),
     inspections: inspections.data.filter((inspection) => scopedVehicleIds.has(inspection.vehicle_id)),
     compliance: {
       ...compliance,
@@ -2204,8 +2464,10 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
 
 /* ---------- events ---------- */
 
-for (const kind of ["inspection", "maintenance", "sincident"]) {
-  const form = kind === "inspection" ? el.inspectionForm : kind === "maintenance" ? el.maintenanceForm : el.incidentForm;
+for (const [kind, form] of [
+  ["inspection", el.inspectionForm], ["maintenance", el.maintenanceForm],
+  ["sincident", el.incidentForm], ["saccident", el.accidentForm]
+]) {
   const input = form.querySelector('input[name="photo"]');
   document.querySelector(`[data-photo-for="${kind}"]`).addEventListener("click", () => input.click());
   input.addEventListener("change", () => { if (input.files[0]) stagePhoto(kind, input.files[0]); });

@@ -18,7 +18,8 @@
     "test:unit": "tsx --test tests/unit/*.test.ts",
     "test:api": "node --test tests/api/*.test.mjs",
     "validate:openapi": "node scripts/validate-openapi.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:parallel": "scripts/test-e2e-parallel.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",

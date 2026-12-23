@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { completePerson } from "../support/people.mjs";
 
 const port = 4440;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -414,7 +415,7 @@ test("keeps depth mutations behind role authorization", async () => {
       "Content-Type": "application/json",
       "Idempotency-Key": "depth-auth-person-001"
     },
-    body: JSON.stringify({ display_name: "Depth Operator", phone: "+2347000000441" })
+    body: JSON.stringify({ display_name: "Depth Operator", phone: "+2347000000441", ...completePerson("+2347000000441") })
   }).then((response) => response.json());
   const depthUser = await fetch(`${foundationBaseUrl}/identity/v1/users`, {
     method: "POST",
@@ -423,7 +424,7 @@ test("keeps depth mutations behind role authorization", async () => {
       "Content-Type": "application/json",
       "Idempotency-Key": "depth-auth-user-001"
     },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   }).then((response) => response.json());
   const login = await fetch(`${foundationBaseUrl}/identity/v1/auth/login`, {
     method: "POST",

@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi } from "../support/e2e-servers.mjs";
 
 test.describe("hr-admin console", () => {
-  const adminUrl = "/apps/hr-admin-console/?apiBase=http://127.0.0.1:4510";
+  const adminUrl = `/apps/hr-admin-console/?apiBase=${foundationApi}&opsApiBase=${opsApi}`;
 
   test("loads foundation data and reads cleanly (no raw IDs, no dev chrome)", async ({ page }) => {
     await page.goto(adminUrl);
@@ -22,7 +23,7 @@ test.describe("hr-admin console", () => {
 
   test("configures the Flexi Points programme from the Ops API", async ({ page }) => {
     // This panel reaches the Ops API (4530 in e2e), not foundation.
-    await page.goto(`${adminUrl}&opsApiBase=http://127.0.0.1:4530#flexi-points`);
+    await page.goto(`${adminUrl}#flexi-points`);
     await expect(page.locator("#flexiPointsConn")).toHaveText("Live from Ops API");
     const summary = page.locator("#flexiPointsConfigSummary");
     await expect(summary).toContainText("Earn a bike");
@@ -46,6 +47,27 @@ test.describe("hr-admin console", () => {
     await expect(summary).toContainText("₦6,000");
   });
 
+  test("changes the accident-free bonus rules", async ({ page }) => {
+    await page.goto(`${adminUrl}#accident-kpi`);
+    await expect(page.locator("#accidentKpiConn")).toHaveText("Live from Ops API");
+    await page.locator("#accident-kpi .create > summary").click();
+    const form = page.locator("#accidentKpiForm");
+    const limit = form.locator('[name="forfeit_points"]');
+    await expect(limit).toHaveValue("4");
+    await limit.fill("5");
+    await form.getByRole("button", { name: "Save rules" }).click();
+    await expect(page.locator("#notice")).toContainText("saved");
+    await page.reload();
+    await expect(page.locator("#accidentKpiConn")).toHaveText("Live from Ops API");
+    await expect(limit).toHaveValue("5");
+    // Other tests rely on the standard limit.
+    await page.locator("#accident-kpi .create > summary").click();
+    await limit.fill("4");
+    await form.getByRole("button", { name: "Save rules" }).click();
+    await expect(page.locator("#notice")).toContainText("saved");
+    await expect(limit).toHaveValue("4");
+  });
+
   test("the amoeba Supervisor dropdown lists only Supervisor/Manager people", async ({ page }) => {
     await page.goto(adminUrl);
     await expect(page.locator("#notice")).toContainText("Connected");
@@ -67,6 +89,7 @@ test.describe("hr-admin console", () => {
     await page.locator("#people .create > summary").click({ force: true });
     await page.locator('#personForm input[name="display_name"]').fill(name);
     await page.locator('#personForm input[name="phone"]').fill(`+23480${String(unique).slice(-8)}`);
+    await page.locator('#personForm [name="residential_address"]').fill("1 Test Street, Lagos");
     await page.locator("#personForm").getByRole("button", { name: "Create person" }).click();
     await expect(page.locator("#notice")).toContainText("Person created.");
 
@@ -108,6 +131,7 @@ test.describe("hr-admin console", () => {
     await page.locator("#people .create > summary").click({ force: true });
     await page.locator('#personForm input[name="display_name"]').fill(name);
     await page.locator('#personForm input[name="phone"]').fill(`+23481${String(unique).slice(-8)}`);
+    await page.locator('#personForm [name="residential_address"]').fill("1 Test Street, Lagos");
     await page.locator("#personForm").getByRole("button", { name: "Create person" }).click();
     await expect(page.locator("#notice")).toContainText("Person created.");
 
@@ -137,6 +161,7 @@ test.describe("hr-admin console", () => {
     await page.locator("#people .create > summary").click({ force: true });
     await page.locator('#personForm input[name="display_name"]').fill(name);
     await page.locator('#personForm input[name="phone"]').fill(`+23482${String(unique).slice(-8)}`);
+    await page.locator('#personForm [name="residential_address"]').fill("1 Test Street, Lagos");
     await page.locator("#personForm").getByRole("button", { name: "Create person" }).click();
     await expect(page.locator("#notice")).toContainText("Person created.");
 
@@ -144,6 +169,7 @@ test.describe("hr-admin console", () => {
     await expect(page.locator("#users")).toBeVisible();
     await page.locator("#users .create > summary").click({ force: true });
     await page.locator('#userForm select[name="person_id"]').selectOption({ label: name });
+    await page.locator('#userForm input[name="roles"][value="supervisor"]').check();
     await page.locator("#userForm").getByRole("button", { name: "Create user" }).click();
     // The new account's PIN is revealed once.
     await expect(page.locator("#pinDialog")).toBeVisible();
@@ -160,7 +186,7 @@ test.describe("hr-admin console", () => {
 
   test("imports, lists and deactivates an HMO facility (Ops-API-backed)", async ({ page }) => {
     // The HMO directory is served from the Ops API (4530 in e2e), like Flexi Points.
-    await page.goto(`${adminUrl}&opsApiBase=http://127.0.0.1:4530#hmo-facilities`);
+    await page.goto(`${adminUrl}#hmo-facilities`);
     await expect(page.getByRole("heading", { name: "HMO facilities" })).toBeVisible();
     await expect(page.locator("#hospitalConn")).toContainText("facilities");
 

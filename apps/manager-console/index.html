@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#14231f" />
     <title>Fleximotion Manager Console</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
     <link rel="stylesheet" href="../role-console-assets/styles.css" />
   </head>
   <body>
@@ -85,10 +84,14 @@
 
       <section class="workspace-section">
         <div class="section-heading"><div><p class="eyebrow">Manager action queue</p><h2>Escalations</h2></div></div>
-        <p class="section-intro">Escalated and tier 2+ alerts, unacknowledged high-severity incidents, overdue inspections, missing closeouts and open maintenance — everything that has outgrown the supervisor inbox.</p>
+        <p class="section-intro">Unanswered SOS, escalated and tier 2+ alerts, unacknowledged high-severity incidents, overdue inspections, missing closeouts and open maintenance — everything that has outgrown the supervisor inbox.</p>
         <div id="escalationSummary" class="metrics" aria-label="Escalation counts"></div>
+        <div id="sosList" class="data-list"></div>
         <h3 class="sub-section-heading">Alerts needing manager action</h3>
         <div id="escalationList" class="data-list"></div>
+        <h3 class="sub-section-heading">Accidents</h3>
+        <p class="section-intro">The supervisor decides fault. You can overrule any decision with a reason; yours is the one that counts for the rider's accident-free bonus.</p>
+        <div id="accidentList" class="data-list"></div>
         <h3 class="sub-section-heading">Open incidents</h3>
         <div id="incidentList" class="data-list"></div>
         <h3 class="sub-section-heading">Fleet follow-ups</h3>
@@ -191,6 +194,21 @@
         </div>
       </section>
     </main>
+    <dialog id="overruleDialog">
+      <form id="overruleForm" class="dialog-body">
+        <div class="dialog-heading"><h2>Overrule fault</h2><button type="button" data-close-overrule aria-label="Close">×</button></div>
+        <p id="overruleContext" class="subtle"></p>
+        <label>Your decision<select name="final_fault" required>
+          <option value="">Choose…</option>
+          <option value="at_fault">Rider at fault</option>
+          <option value="not_at_fault">Rider not at fault</option>
+          <option value="undetermined">Can't be determined</option>
+        </select></label>
+        <label>Reason (the rider and supervisor see this)<textarea name="override_reason" rows="4" maxlength="500" required></textarea></label>
+        <p id="overruleNotice" class="notice error" role="alert"></p>
+        <div class="dialog-actions"><button type="button" class="secondary" data-close-overrule>Cancel</button><button type="submit">Overrule</button></div>
+      </form>
+    </dialog>
     <dialog id="actionDialog">
       <form method="dialog" class="dialog-body">
         <div class="dialog-heading"><h2 id="dialogTitle">Alert action</h2><button value="cancel" aria-label="Close">×</button></div>
@@ -206,7 +224,6 @@
         <div id="teamOperatorList" class="team-operator-list"></div>
       </div>
     </dialog>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
     <script src="../role-console-assets/flexi-env.js"></script>
     <script src="../role-console-assets/flexi-auth.js" data-roles="owner,admin,manager,finance" data-console="Manager console"></script>
     <script src="../role-console-assets/flexi-map.js"></script>

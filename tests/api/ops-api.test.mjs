@@ -5,6 +5,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { completePerson } from "../support/people.mjs";
 
 const port = 4430;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -106,6 +107,33 @@ async function request(url, options = {}) {
   return { response, body };
 }
 
+// A rider only carries a target once they are mapped to a platform: unmapped
+// riders are held off the revenue path so they never show a false shortfall.
+async function mapToBolt(operatorId) {
+  const mapped = await request(`/ops/v1/operators/${operatorId}/platform-registrations`, {
+    method: "POST",
+    headers: { "Idempotency-Key": `map-${operatorId}` },
+    body: JSON.stringify({ platform_account_id: "platform_bolt_lagos", platform_operator_id: `bolt-${operatorId}` })
+  });
+  assert.ok(mapped.response.ok, `mapping failed: ${JSON.stringify(mapped.body)}`);
+}
+
+// A target also only counts from the day the operator went live. A backdated
+// cohort puts them well past the ramp, i.e. on their steady-state target.
+async function liveSince(operatorId, operatorClass, amoebaId, startDate) {
+  const cohort = await request("/ops/v1/onboarding/cohorts", {
+    method: "POST",
+    headers: { "Idempotency-Key": `live-cohort-${operatorId}` },
+    body: JSON.stringify({ operator_class: operatorClass, amoeba_id: amoebaId, start_date: startDate })
+  });
+  const added = await request(`/ops/v1/onboarding/cohorts/${cohort.body.cohort_id}/members`, {
+    method: "POST",
+    headers: { "Idempotency-Key": `live-member-${operatorId}` },
+    body: JSON.stringify({ operator_ids: [operatorId] })
+  });
+  assert.ok(added.response.ok, `backdating failed: ${JSON.stringify(added.body)}`);
+}
+
 test.before(startServer);
 test.after(() => {
   server?.kill();
@@ -123,7 +151,7 @@ test("accepts Identity sessions and enforces management roles", async () => {
   const ownerLogin = await fetch(`${foundationBaseUrl}/identity/v1/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phone_or_email: "+2347033550173", pin: "000000" })
+    body: JSON.stringify({ phone_or_email: "+2348077999999", pin: "000000" })
   });
   const ownerTokens = await ownerLogin.json();
   const ownerAudit = await fetch(`${baseUrl}/ops/v1/audit`, {
@@ -140,7 +168,8 @@ test("accepts Identity sessions and enforces management roles", async () => {
     },
     body: JSON.stringify({
       display_name: "Restricted Operator",
-      phone: "+2347000000099"
+      phone: "+2347000000099",
+      ...completePerson("+2347000000099")
     })
   }).then((response) => response.json());
   await fetch(`${foundationBaseUrl}/identity/v1/users`, {
@@ -150,7 +179,7 @@ test("accepts Identity sessions and enforces management roles", async () => {
       "Content-Type": "application/json",
       "Idempotency-Key": "ops-auth-user-001"
     },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   });
   const operatorLogin = await fetch(`${foundationBaseUrl}/identity/v1/auth/login`, {
     method: "POST",
@@ -178,7 +207,7 @@ test("scopes supervisor and operator reads inside the Ops API", async () => {
         "Content-Type": "application/json",
         "Idempotency-Key": `ops-scope-person-${suffix}`
       },
-      body: JSON.stringify({ display_name: displayName, phone })
+      body: JSON.stringify({ display_name: displayName, phone, ...completePerson(phone) })
     }).then((response) => response.json());
     await fetch(`${foundationBaseUrl}/identity/v1/users`, {
       method: "POST",
@@ -187,7 +216,7 @@ test("scopes supervisor and operator reads inside the Ops API", async () => {
         "Content-Type": "application/json",
         "Idempotency-Key": `ops-scope-user-${suffix}`
       },
-      body: JSON.stringify({ person_id: person.person_id, roles, status: "active" })
+      body: JSON.stringify({ person_id: person.person_id, roles, status: "active", ...(roles.includes("operator") ? { operator_class: "driver" } : {}) })
     });
     return person;
   }
@@ -283,7 +312,7 @@ test("unions Manager and Finance assignments without granting system administrat
         "Content-Type": "application/json",
         "Idempotency-Key": `ops-business-person-${suffix}`
       },
-      body: JSON.stringify({ display_name: displayName, phone })
+      body: JSON.stringify({ display_name: displayName, phone, ...completePerson(phone) })
     }).then((response) => response.json());
     await fetch(`${foundationBaseUrl}/identity/v1/users`, {
       method: "POST",
@@ -451,6 +480,17 @@ test("updates operator status", async () => {
   });
   assert.equal(update.response.status, 200);
   assert.equal(update.body.operator_status, "suspended");
+  // Leaving active service takes them off the team; coming back means being
+  // placed in an amoeba again, and the amoeba's site is inherited.
+  assert.equal(update.body.amoeba_id, null);
+  const back = await request("/ops/v1/operators/operator_demo_wole", {
+    method: "PATCH",
+    headers: { "Idempotency-Key": "ops-update-operator-002" },
+    body: JSON.stringify({ operator_status: "active", amoeba_id: "amoeba_island" })
+  });
+  assert.equal(back.body.operator_status, "active");
+  assert.equal(back.body.amoeba_id, "amoeba_island");
+  assert.equal(back.body.site_id, "site_island_1");
 });
 
 test("accepts idempotent Monnify account and cash updates from a service account", async () => {
@@ -597,6 +637,7 @@ test("ingests normalized platform data with per-record rejection and safe replay
     headers: { "Idempotency-Key": "ops-reactivate-operator-001" },
     body: JSON.stringify({ operator_status: "active" })
   });
+  await liveSince("operator_demo_wole", "driver", "amoeba_island", "2026-01-05");
   const recordDate = "2026-06-06";
   const payload = {
     platform_account_id: "platform_bolt_lagos",
@@ -1354,7 +1395,7 @@ test("deletes a daily report snapshot with audit and admin-only access", async (
 test("registers scheduled jobs and records replay lifecycle", async () => {
   const jobs = await request("/ops/v1/scheduled-jobs");
   assert.equal(jobs.response.status, 200);
-  assert.equal(jobs.body.data.length, 17);
+  assert.equal(jobs.body.data.length, 21);
   assert.ok(jobs.body.data.some((job) => job.job_name === "uber-distance-report-backfill"
     && job.freshness_status === "pending_source"));
   assert.ok(jobs.body.data.some((job) => job.job_name === "top-performer-award"));
@@ -1390,7 +1431,7 @@ test("registers scheduled jobs and records replay lifecycle", async () => {
 
   const health = await fetch(`${baseUrl}/health`).then((response) => response.json());
   assert.equal(health.database, "ok");
-  assert.equal(health.scheduled_jobs.total, 17);
+  assert.equal(health.scheduled_jobs.total, 21);
   assert.equal(health.queue_depths.reports, 0);
 });
 
@@ -1803,6 +1844,8 @@ test("pacing snapshot: scheduled earnings set the online target, deadline, and c
   });
   assert.equal(rider.response.status, 201);
   const operatorId = rider.body.operator_id;
+  await mapToBolt(operatorId);
+  await liveSince(operatorId, "rider", "amoeba_mainland", "2026-01-05");
 
   const customer = await request("/ops/v1/delivery-customers", {
     method: "POST",
@@ -2018,6 +2061,7 @@ test("onboarding ramp overrides the daily target and delivery pace for a new rid
     })
   });
   const operatorId = rider.body.operator_id;
+  await mapToBolt(operatorId);
   assert.ok(rider.body.onboarding_cohort_id, "auto-assigned to this week's cohort");
   const cohorts = await request("/ops/v1/onboarding/cohorts");
   const cohort = cohorts.body.data.find((c) => c.cohort_id === rider.body.onboarding_cohort_id);
@@ -2075,8 +2119,15 @@ test("daily target defaults by housing (25k standard / 28k accommodated) with a 
     return board.body.data.find((r) => r.operator_id === id);
   };
 
-  // No override, not accommodated → the standard default.
+  // Not mapped to any platform yet → no target, and flagged as such.
   let row = await targetOf();
+  assert.equal(Number(row.daily_revenue_target_ngn), 0, "unmapped riders carry no target");
+  assert.equal(row.pending_mapping, true);
+  await mapToBolt(id);
+  await liveSince(id, "rider", "amoeba_mainland", "2026-01-05");
+
+  // No override, not accommodated → the standard default.
+  row = await targetOf();
   assert.equal(Number(row.daily_revenue_target_ngn), 25000, "standard rider default");
   assert.equal(Number(row.steady_state_target_ngn), 25000);
 
@@ -2125,11 +2176,11 @@ test("cohorts auto-create per week+class+amoeba; backdated manual create works; 
   async function activeRider(idx, amoeba, site) {
     const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": `coh-person-${unique}${idx}` },
-      body: JSON.stringify({ display_name: `Cohort Rider ${unique}${idx}`, phone: `+23470${unique}${idx}` })
+      body: JSON.stringify({ display_name: `Cohort Rider ${unique}${idx}`, phone: `+23470${unique}${idx}`, ...completePerson(`+23470${unique}${idx}`) })
     }).then((r) => r.json());
     await fetch(`${foundationBaseUrl}/identity/v1/users`, {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": `coh-user-${unique}${idx}` },
-      body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+      body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
     });
     const veh = await request("/ops/v1/vehicles", {
       method: "POST", headers: { "Idempotency-Key": `coh-veh-${unique}${idx}` },
@@ -2169,11 +2220,11 @@ test("cohort board exposes cohort-wide revenue + average per operator", async ()
   const unique = String(Date.now()).slice(-7);
   const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": `cb-person-${unique}` },
-    body: JSON.stringify({ display_name: `Cohort Agg ${unique}`, phone: `+23480${unique}1` })
+    body: JSON.stringify({ display_name: `Cohort Agg ${unique}`, phone: `+23480${unique}1`, ...completePerson(`+23480${unique}1`) })
   }).then((r) => r.json());
   await fetch(`${foundationBaseUrl}/identity/v1/users`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": `cb-user-${unique}` },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   });
   const veh = await request("/ops/v1/vehicles", {
     method: "POST", headers: { "Idempotency-Key": `cb-veh-${unique}` },
@@ -2284,10 +2335,17 @@ test("company accommodation: site beds, hard block, and freeing on deactivation"
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Actor-Person-Id": "person_founder_wole", ...(options.headers || {}) }
   }).then(async (r) => ({ response: r, body: await r.json() }));
 
+  // An amoeba has exactly one site, so a new site needs a new amoeba.
+  const amoeba = await foundationRequest("/amoeba/v1/amoebas", {
+    method: "POST",
+    headers: { "Idempotency-Key": "accom-site-1-amoeba" },
+    body: JSON.stringify({ name: "Beds Lodge Amoeba", classification: "operating" })
+  });
+  const amoebaId = amoeba.body.amoeba_id;
   const site = await foundationRequest("/amoeba/v1/sites", {
     method: "POST",
     headers: { "Idempotency-Key": "accom-site-1" },
-    body: JSON.stringify({ amoeba_id: "amoeba_mainland", name: "Beds Lodge", accommodation_capacity: 2 })
+    body: JSON.stringify({ amoeba_id: amoebaId, name: "Beds Lodge", accommodation_capacity: 2 })
   });
   assert.equal(site.response.status, 201);
   const siteId = site.body.site_id;
@@ -2300,7 +2358,7 @@ test("company accommodation: site beds, hard block, and freeing on deactivation"
       headers: { "Idempotency-Key": `accom-op-${i}` },
       body: JSON.stringify({
         person_id: `person_accom_${i}`, operator_type: "rider", operator_class: "rider",
-        operator_status: "active", amoeba_id: "amoeba_mainland", site_id: siteId
+        operator_status: "active", amoeba_id: amoebaId, site_id: siteId
       })
     });
     ids.push(r.body.operator_id);
@@ -2361,10 +2419,17 @@ test("accommodation: a pending rider reserves a bed (counts as held, shown separ
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Actor-Person-Id": "person_founder_wole", ...(options.headers || {}) }
   }).then(async (r) => ({ response: r, body: await r.json() }));
 
+  // An amoeba has exactly one site, so a new site needs a new amoeba.
+  const amoeba = await foundationRequest("/amoeba/v1/amoebas", {
+    method: "POST",
+    headers: { "Idempotency-Key": "accom-resv-site-amoeba" },
+    body: JSON.stringify({ name: "Reserve Lodge Amoeba", classification: "operating" })
+  });
+  const amoebaId = amoeba.body.amoeba_id;
   const site = await foundationRequest("/amoeba/v1/sites", {
     method: "POST",
     headers: { "Idempotency-Key": "accom-resv-site" },
-    body: JSON.stringify({ amoeba_id: "amoeba_mainland", name: "Reserve Lodge", accommodation_capacity: 1 })
+    body: JSON.stringify({ amoeba_id: amoebaId, name: "Reserve Lodge", accommodation_capacity: 1 })
   });
   const siteId = site.body.site_id;
 
@@ -2372,7 +2437,7 @@ test("accommodation: a pending rider reserves a bed (counts as held, shown separ
   const pending = await request("/ops/v1/operators", {
     method: "POST",
     headers: { "Idempotency-Key": "accom-resv-pending" },
-    body: JSON.stringify({ person_id: "person_accom_resv1", operator_type: "rider", operator_class: "rider", operator_status: "pending_activation", amoeba_id: "amoeba_mainland", site_id: siteId })
+    body: JSON.stringify({ person_id: "person_accom_resv1", operator_type: "rider", operator_class: "rider", operator_status: "pending_activation", amoeba_id: amoebaId, site_id: siteId })
   });
   const reserve = await request(`/ops/v1/operators/${pending.body.operator_id}`, {
     method: "PATCH",
@@ -2393,7 +2458,7 @@ test("accommodation: a pending rider reserves a bed (counts as held, shown separ
   const second = await request("/ops/v1/operators", {
     method: "POST",
     headers: { "Idempotency-Key": "accom-resv-second" },
-    body: JSON.stringify({ person_id: "person_accom_resv2", operator_type: "rider", operator_class: "rider", operator_status: "active", amoeba_id: "amoeba_mainland", site_id: siteId })
+    body: JSON.stringify({ person_id: "person_accom_resv2", operator_type: "rider", operator_class: "rider", operator_status: "active", amoeba_id: amoebaId, site_id: siteId })
   });
   const blocked = await request(`/ops/v1/operators/${second.body.operator_id}`, {
     method: "PATCH",
@@ -2420,12 +2485,12 @@ test("vehicles import unassigned (warehouse) and can't be given to an operator u
   const person = await fetch(`${foundationBaseUrl}/identity/v1/people`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "warehouse-person-1" },
-    body: JSON.stringify({ display_name: "Warehouse Rider", phone: "+2347000000091" })
+    body: JSON.stringify({ display_name: "Warehouse Rider", phone: "+2347000000091", ...completePerson("+2347000000091") })
   }).then((r) => r.json());
   await fetch(`${foundationBaseUrl}/identity/v1/users`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": "warehouse-user-1" },
-    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], status: "active" })
+    body: JSON.stringify({ person_id: person.person_id, roles: ["operator"], operator_class: "rider", status: "active" })
   });
   const operator = await request("/ops/v1/operators", {
     method: "POST",

@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi } from "../support/e2e-servers.mjs";
 
 test.describe("Supervisor Ops console", () => {
-  const url = "/apps/ops-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510";
+  const url = `/apps/ops-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`;
 
   test("attendance register shows the rider daily register over the range", async ({ page }) => {
     await page.goto(url);
@@ -25,7 +26,7 @@ test.describe("Supervisor Ops console", () => {
     await expect(page.locator("#closeoutDetail")).toBeHidden();
     await page.locator("#closeoutGauge").click();
     await expect(page.locator("#closeoutDetail")).toBeVisible();
-    await expect(page.locator("#closeoutDetail li")).toHaveCount(7);
+    await expect(page.locator("#closeoutDetail li")).toHaveCount(9);
     await page.locator("#closeoutGauge").click();
     await expect(page.locator("#closeoutDetail")).toBeHidden();
     await expect(page.locator("#utilisationGauge figcaption strong")).not.toHaveText("0%");
@@ -34,6 +35,8 @@ test.describe("Supervisor Ops console", () => {
     await expect(page.getByRole("heading", { name: "Do these first" })).toBeVisible();
     await expect(page.locator(".condition-card").first()).toBeVisible();
     await expect(page.locator(".dock a")).toHaveCount(8);
+    const tops = await page.locator(".dock a").evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
     await expect(page.getByText("Daily performance ingestion")).toHaveCount(0);
     await expect(page.getByText("API connection")).toHaveCount(0);
   });
@@ -61,12 +64,28 @@ test.describe("Supervisor Ops console", () => {
     await expect(page.locator("#operatorDialog")).not.toBeVisible();
   });
 
-  test("acknowledges an alert from the grouped queue", async ({ page }) => {
+  test("acknowledges an alert from the grouped queue", async ({ page, request }) => {
+    // Raise a real alert for today: fuel bought far above the policy price.
+    const headers = { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json" };
+    const stamp = Date.now();
+    const get = async (path) => (await (await request.get(`${opsApi}/ops/v1/${path}`, { headers })).json()).data;
+    const rider = (await get("operators")).find((item) => item.operator_status === "active" && item.vehicle_id);
+    const vehicle = (await get("vehicles")).find((item) => item.vehicle_id === rider.vehicle_id);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+    const policy = await request.post(`${opsApi}/ops/v1/vehicle-efficiency-policies`, {
+      headers: { ...headers, "Idempotency-Key": `e2e-alert-policy-${stamp}` },
+      data: { vehicle_type: vehicle.vehicle_type, powertrain: vehicle.powertrain || null, fuel_type: "petrol", standard_daily_fuel_quantity: 5, fuel_unit: "litres", expected_distance_km: 100, allowed_variance_pct: 10, price_per_unit_ngn: 900, fuel_price_variance_pct: 10, effective_from: today }
+    });
+    expect(policy.ok(), await policy.text()).toBe(true);
+    const fuel = await request.post(`${opsApi}/ops/v1/fuel-issues`, {
+      headers: { ...headers, "Idempotency-Key": `e2e-alert-fuel-${stamp}` },
+      data: { operator_id: rider.operator_id, vehicle_id: rider.vehicle_id, operating_date: today, quantity: 5, unit: "litres", total_cost_ngn: 20000 }
+    });
+    expect(fuel.ok(), await fuel.text()).toBe(true);
+
     await page.goto(`${url}#alerts`);
     await expect(page.locator("#notice")).toContainText("Connected");
-    const acknowledgeButtons = page.getByRole("button", { name: "Acknowledge" });
-    const count = await acknowledgeButtons.count();
-    if (count === 0) test.skip(true, "Persistent test DB already acknowledged seeded alerts.");
+    const acknowledgeButtons = page.locator("#alertList").getByRole("button", { name: "Acknowledge" });
     await expect(page.locator("#alertList .board-group").first()).toBeVisible();
     await acknowledgeButtons.first().click();
     await expect(page.getByRole("heading", { name: "Acknowledge alert" })).toBeVisible();
@@ -110,7 +129,7 @@ test.describe("Supervisor Ops console", () => {
     await expect(page.locator("#kpiStrip")).toContainText("Net earnings");
 
     // Quick-range chips are one tap.
-    await page.locator("[data-quick-range='week']").click();
+    await page.locator("[data-quick-range='7d']").click();
     await expect(page.locator("#notice")).toContainText(/Showing amoeba activity/);
 
     await page.locator("[data-tab-link='board']").click();
@@ -170,6 +189,73 @@ test.describe("Supervisor Ops console", () => {
     const download = page.waitForEvent("download");
     await page.locator("#exportWeeklyCsv").click();
     expect((await download).suggestedFilename()).toMatch(/^amoeba-summary-.*\.csv$/);
+  });
+
+  test("reports an accident straight from a rider's SOS", async ({ page, request }) => {
+    const headers = { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json", "X-Actor-Person-Id": "person_founder_wole" };
+    const ops = `${opsApi}/ops/v1`;
+    const roster = (await (await request.get(`${ops}/operators`, { headers })).json()).data;
+    const rider = roster.find((item) => item.operator_status === "active" && item.amoeba_id === "amoeba_island");
+    const sent = await request.post(`${ops}/sos`, {
+      headers: { ...headers, "Idempotency-Key": `e2e-sos-${Date.now()}` },
+      data: { operator_id: rider.operator_id, gps_lat: 6.43, gps_lng: 3.42 }
+    });
+    expect(sent.ok()).toBe(true);
+    const { sos_id: sosId } = await sent.json();
+
+    const what = `Hit by a truck ${Date.now()}`;
+    await page.goto(`${url}#field`);
+    await expect(page.locator("#notice")).toContainText("Connected");
+    await page.locator(`#sosList [data-report-accident="${sosId}"]`).click();
+    const form = page.locator("#accidentForm");
+    // The rider, time and place are already known from the signal.
+    await expect(form.locator('[name="operator_id"]')).toHaveValue(rider.operator_id);
+    await expect(form.locator('[name="occurred_at"]')).not.toHaveValue("");
+    await expect(form.locator('[name="location_desc"]')).toHaveValue("Where the SOS was sent from");
+    await form.locator('[name="severity"]').selectOption("major");
+    await form.locator('[name="injuries"]').selectOption("rider");
+    await form.locator('[name="description"]').fill(what);
+    await form.getByRole("button", { name: "Report accident" }).click();
+    await expect(page.locator("#notice")).toContainText("Accident reported");
+    const row = page.locator("#accidentList .alert-row", { hasText: what });
+    await expect(row).toContainText("major");
+    await expect(row.getByRole("link", { name: "See on map" })).toBeVisible();
+    // A serious accident outranks routine alerts on the first screen.
+    await page.evaluate(() => { location.hash = "#cockpit"; });
+    await expect(page.locator("#topActions")).toContainText("waiting for your fault decision");
+  });
+
+  test("reports an accident, decides fault, and sees the effect on the bonus", async ({ page }) => {
+    const what = `Clipped a parked car ${Date.now()}`;
+    await page.goto(url);
+    await expect(page.locator("#notice")).toContainText("Connected");
+    // One tap from the first screen, for a rider who can't report it.
+    await page.locator("#cockpit").getByRole("button", { name: "Report an accident" }).click();
+    const form = page.locator("#accidentForm");
+    await form.locator('[name="operator_id"]').selectOption({ index: 1 });
+    await form.locator('[name="severity"]').selectOption("minor");
+    await form.locator('[name="injuries"]').selectOption("none");
+    await form.locator('[name="location_desc"]').fill("Allen Avenue");
+    await form.locator('[name="description"]').fill(what);
+    await form.getByRole("button", { name: "Report accident" }).click();
+    await expect(page.locator("#notice")).toContainText("Accident reported");
+    await page.locator('[data-tab-link="field"]').click();
+
+    const row = page.locator("#accidentList .alert-row", { hasText: what });
+    await expect(row).toContainText("Needs your decision");
+    await row.getByRole("button", { name: "Review" }).click();
+    const review = page.locator("#accidentReviewForm");
+    await review.locator('[name="fault"]').selectOption("at_fault");
+    await review.locator('[name="severity"]').selectOption("major");
+    await expect(page.locator("#accidentImpact")).toContainText("loses the accident-free bonus");
+    await review.locator('[name="fault"]').selectOption("not_at_fault");
+    await expect(page.locator("#accidentImpact")).toContainText("No effect");
+    await review.locator('[name="fault_reason"]').fill("The other driver reversed into the bike.");
+    await review.getByRole("button", { name: "Save decision" }).click();
+    await expect(page.locator("#notice")).toContainText("Fault decision saved");
+    await expect(row).toContainText("Not at fault");
+    await row.getByRole("button", { name: "Close case" }).click();
+    await expect(row).toContainText("closed");
   });
 
   test("logs a supervisor incident with category, action and cost", async ({ page }) => {
@@ -253,7 +339,7 @@ test.describe("Supervisor Ops console", () => {
   });
 
   test("surfaces an operator check-in for approval on the cockpit", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
+    const opsBase = opsApi;
     const headers = { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json" };
     const roster = await request.get(`${opsBase}/ops/v1/operators`, { headers });
     const rosterRows = (await roster.json()).data;
@@ -279,13 +365,41 @@ test.describe("Supervisor Ops console", () => {
     }
   });
 
+  test("a late check-in fits the screen, with Approve in reach", async ({ page }) => {
+    // Forced late, so the check doesn't depend on the time of day it runs.
+    await page.route("**/ops/v1/checkins?**", async (route) => {
+      const rows = (await (await route.fetch()).json()).data;
+      const base = rows[0] || { person_id: "person_founder_wole", requested_at: new Date().toISOString() };
+      await route.fulfill({ json: { data: [{ ...base, checkin_id: "checkin_late", status: "pending", on_time: false, lateness_minutes: 76, geofence_ok: false, distance_m: 4200 }] } });
+    });
+    await page.goto(url);
+    await expect(page.locator(".checkin-excuse-reason")).toBeVisible();
+    const row = await page.locator("[data-checkin-row='checkin_late']").boundingBox();
+    const approve = await page.locator("[data-approve-checkin='checkin_late']").boundingBox();
+    const reason = await page.locator(".checkin-excuse-reason").boundingBox();
+    const name = await page.locator(".checkin-approval-who").boundingBox();
+    expect(approve.x + approve.width).toBeLessThanOrEqual(row.x + row.width);
+    expect(reason.y).toBeGreaterThanOrEqual(name.y + name.height);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
+  test("opens without waiting for the map library", async ({ page }) => {
+    // The CDN never answers; the app must still start, and the map tab must still list vehicles.
+    await page.route("https://cdnjs.cloudflare.com/**", () => {});
+    await page.goto(`${url}#board`);
+    await expect(page.locator("#notice")).toContainText("Connected");
+    await page.locator("#boardMapToggle").click();
+    await expect(page.locator("#mapNoFeed")).toBeVisible();
+  });
+
   test("shows the live vehicle map with remote power control", async ({ page, request }) => {
     // The demo vehicle's operator sits in Island; its supervisor is now derived
     // from the amoeba. Act as Island's supervisor so the fixture-backed position
     // is inside the actor's scope. Force an operator read first so the derived
     // supervisor is materialised before the map's positions are scoped.
-    const opsBase = "http://127.0.0.1:4530";
-    const foundationBase = "http://127.0.0.1:4510";
+    const opsBase = opsApi;
+    const foundationBase = foundationApi;
     const headers = { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json", "X-Actor-Person-Id": "person_founder_wole" };
     const amoebas = (await (await request.get(`${foundationBase}/amoeba/v1/amoebas`, { headers })).json()).data;
     let islandSupervisor = amoebas.find((a) => a.amoeba_id === "amoeba_island")?.supervisor_person_id;
@@ -333,7 +447,7 @@ test.describe("Supervisor Ops console", () => {
   });
 
   test("toggles the HMO facility reference layer on the map", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
+    const opsBase = opsApi;
     // Seed one mapped facility (service token acts as system admin).
     await request.post(`${opsBase}/ops/v1/imports/hospitals`, {
       headers: { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json", "Idempotency-Key": `e2e-hosp-${Date.now()}` },
@@ -445,7 +559,7 @@ test.describe("Supervisor Ops console", () => {
 });
 
 test.describe("Ops admin console", () => {
-  const url = "/apps/ops-admin-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510";
+  const url = `/apps/ops-admin-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`;
 
   test("attendance register lists operators with a daily check-in strip", async ({ page }) => {
     await page.goto(`${url}#attendance`);
@@ -477,11 +591,11 @@ test.describe("Ops admin console", () => {
     await expect(page.locator("#revenueSourceList")).toContainText("inDrive");
     await expect(page.locator("#revenueSourceList article", { hasText: "Bolt" }).first()).toContainText("Ride platform");
 
-    // The add-wizard toggles fields by kind + mode: a delivery customer shows the
-    // contract-price field; switching to Manual hides the connector field.
+    // The form adds ride platforms only (delivery pricing lives in Finance);
+    // switching to Manual hides the connector field.
     await page.locator("#revenueSourcePanel summary").click();
     const form = page.locator("#revenueSourceForm");
-    await expect(form.locator('[data-rs-field="pricing"]')).toBeVisible();
+    await expect(form.locator('[data-rs-field="connector"]')).toBeVisible();
     await form.locator('select[name="integration_mode"]').selectOption("manual");
     await expect(form.locator('[data-rs-field="connector"]')).toBeHidden();
   });
@@ -500,8 +614,8 @@ test.describe("Ops admin console", () => {
     await expect(page.getByRole("heading", { name: "Vehicle efficiency policy" })).toBeVisible();
     await page.locator('.rail nav a[href="#data-health"]').click();
     await expect(page.getByRole("heading", { name: "Data health" })).toBeVisible();
-    await expect(page.getByText("17 registered jobs")).toBeVisible();
-    await expect(page.locator(".job-row")).toHaveCount(17);
+    await expect(page.getByText("21 registered jobs")).toBeVisible();
+    await expect(page.locator(".job-row")).toHaveCount(21);
   });
 
   test("summarises teams before exposing individual operators", async ({ page }) => {
@@ -569,13 +683,13 @@ test.describe("Ops admin console", () => {
     await expect(page.locator("#notice")).toContainText("Connected");
     await page.getByText("Manage fleet assets", { exact: true }).click();
     await expect(page.locator("#vehicleList")).toContainText("Choose a fleet scope");
-    await expect(page.locator("#vehicleList .data-row")).toHaveCount(0);
+    await expect(page.locator("#vehicleList .roster-card")).toHaveCount(0);
 
     await page.locator("#vehicleAmoebaFilter").selectOption({ index: 1 });
-    expect(await page.locator("#vehicleList .data-row").count()).toBeGreaterThan(0);
+    expect(await page.locator("#vehicleList .roster-card").count()).toBeGreaterThan(0);
     await expect(page.locator("#vehicleFilterSummary")).toContainText("matching active");
     // Each fleet row shows who holds the vehicle, or "Unassigned".
-    await expect(page.locator("#vehicleList .data-row").first()).toContainText("Operator");
+    await expect(page.locator("#vehicleList .roster-card").first()).toContainText("Operator");
 
     await page.locator("#vehicleSearch").fill("NO-MATCHING-PLATE");
     await expect(page.locator("#vehicleList")).toContainText("No vehicles match this scope");
@@ -586,19 +700,21 @@ test.describe("Ops admin console", () => {
     await expect(page.locator("#notice")).toContainText("Connected");
     await page.getByText("Manage operator roster", { exact: true }).click();
     await expect(page.locator("#operatorList")).toContainText("Choose a roster scope");
-    await expect(page.locator("#operatorList .data-row")).toHaveCount(0);
+    await expect(page.locator("#operatorList .roster-card")).toHaveCount(0);
 
     await page.locator("#operatorAmoebaFilter").selectOption({ index: 1 });
-    expect(await page.locator("#operatorList .data-row").count()).toBeGreaterThan(0);
-    await expect(page.locator("#operatorFilterSummary")).toContainText("matching active");
+    expect(await page.locator("#operatorList .roster-card").count()).toBeGreaterThan(0);
+    await expect(page.locator("#operatorFilterSummary")).toContainText(/\d+ operators? · \d+ active/);
+    // The cards must fit the screen, or Save can't be reached on a phone.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
     await page.locator("#operatorSearch").fill("NO-MATCHING-OPERATOR");
     await expect(page.locator("#operatorList")).toContainText("No operators match this scope");
   });
 
   test("shows an operator's supervisor as derived from the amoeba (read-only, no dropdown)", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
-    const foundationBase = "http://127.0.0.1:4510";
+    const opsBase = opsApi;
+    const foundationBase = foundationApi;
     const headers = {
       Authorization: "Bearer flexi-dev-service-token",
       "Content-Type": "application/json",
@@ -634,7 +750,7 @@ test.describe("Ops admin console", () => {
   });
 
   test("reassigns an operator inline — amoeba, site and target — and persists it", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
+    const opsBase = opsApi;
     const headers = {
       Authorization: "Bearer flexi-dev-service-token",
       "Content-Type": "application/json",
@@ -676,7 +792,7 @@ test.describe("Ops admin console", () => {
   });
 
   test("registers a platform through a dialog with inline feedback, not a browser prompt", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
+    const opsBase = opsApi;
     const headers = {
       Authorization: "Bearer flexi-dev-service-token",
       "Content-Type": "application/json",
@@ -723,7 +839,7 @@ test.describe("Ops admin console", () => {
   });
 
   test("assigns a vehicle to an operator inline and blocks double-booking it", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
+    const opsBase = opsApi;
     const headers = {
       Authorization: "Bearer flexi-dev-service-token",
       "Content-Type": "application/json",
@@ -930,8 +1046,8 @@ test.describe("Ops admin console", () => {
     await expect(page.locator("#topPerformerSettingsSummary")).toContainText("₦2,000");
   });
 
-  test("resolves an unmapped platform driver from data health, backfilling their revenue", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
+  test("resolves an unmapped platform driver from the Mapping screen, backfilling their revenue", async ({ page, request }) => {
+    const opsBase = opsApi;
     const headers = { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json" };
     const accounts = await (await request.get(`${opsBase}/ops/v1/platform-accounts`, { headers })).json();
     const account = (accounts.data || [])[0];
@@ -944,9 +1060,8 @@ test.describe("Ops admin console", () => {
     });
     expect(ingest.status()).toBe(201);
 
-    await page.goto(`${url}#data-health`);
+    await page.goto(`${url}#mapping`);
     await expect(page.locator("#notice")).toContainText("Connected");
-    await page.getByText("Unmapped platform drivers", { exact: false }).first().click();
     const row = page.locator("#unmatchedDriverList article").filter({ hasText: "E2E Unmapped" });
     await expect(row).toBeVisible();
     // Map to the first real operator and backfill.
@@ -958,7 +1073,7 @@ test.describe("Ops admin console", () => {
   });
 
   test("tracks finite accommodation and flags housed riders", async ({ page, request }) => {
-    const opsBase = "http://127.0.0.1:4530";
+    const opsBase = opsApi;
     const headers = {
       Authorization: "Bearer flexi-dev-service-token",
       "Content-Type": "application/json",
@@ -1022,7 +1137,7 @@ test.describe("Ops admin console", () => {
     await expect(page.locator("#notice")).toContainText("Vehicle added");
 
     await page.locator("#vehicleAmoebaFilter").selectOption("amoeba_mainland");
-    const row = page.locator("#vehicleList .data-row").filter({ hasText: plate });
+    const row = page.locator("#vehicleList .roster-card").filter({ hasText: plate });
     await expect(row).toContainText("Tankvolt");
     await expect(row).toContainText(vin);
     // No live feed yet (only the fixture tracker is active in tests) -> awaiting fix.
@@ -1065,7 +1180,7 @@ test.describe("Ops admin console", () => {
 
     // The "Unassigned (warehouse)" fleet filter surfaces it, and the row says so.
     await page.locator("#vehicleAmoebaFilter").selectOption("__unassigned");
-    const row = page.locator("#vehicleList .data-row").filter({ hasText: plate });
+    const row = page.locator("#vehicleList .roster-card").filter({ hasText: plate });
     await expect(row).toContainText("Unassigned (warehouse)");
     // A warehouse bike holds no operator.
     await expect(row).toContainText("Unassigned");

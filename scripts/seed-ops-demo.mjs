@@ -114,6 +114,13 @@ async function request(base, path, options = {}) {
   return body;
 }
 
+// HR will not issue an operator login until these are on the person record.
+const hrDetails = (phone) => ({
+  nin: String(phone).replace(/\D/g, "").slice(-10).padStart(11, "1"),
+  residential_address: "Demo address, Lagos",
+  drivers_licence_no: `DEMO${String(phone).slice(-8)}`
+});
+
 const get = (base, path) => request(base, path);
 const post = (base, path, key, body) => request(base, path, {
   method: "POST",
@@ -157,6 +164,7 @@ if (!tunde) {
   tunde = await post(foundationBase, "/identity/v1/people", "realistic-seed-person-manager-tunde", {
     display_name: "Tunde",
     legal_name: "Tunde",
+    residential_address: "Demo address, Lagos",
     global_status: "active"
   });
 }
@@ -176,6 +184,7 @@ for (const item of operators) {
       display_name: item.name,
       legal_name: item.name,
       phone: item.phone,
+      ...hrDetails(item.phone),
       global_status: "active"
     });
     people.push(person);
@@ -185,6 +194,7 @@ for (const item of operators) {
     const user = await post(foundationBase, "/identity/v1/users", `realistic-seed-user-${item.externalId}`, {
       person_id: person.person_id,
       roles: ["operator"],
+      operator_class: item.type,
       status: "active"
     });
     users.push(user);
@@ -291,7 +301,7 @@ const newHire = {
 let nhPerson = people.find((candidate) => candidate.phone === newHire.phone || candidate.display_name.toLowerCase() === newHire.name.toLowerCase());
 if (!nhPerson) {
   nhPerson = await post(foundationBase, "/identity/v1/people", `realistic-seed-person-${newHire.externalId}`, {
-    display_name: newHire.name, legal_name: newHire.name, phone: newHire.phone, global_status: "active"
+    display_name: newHire.name, legal_name: newHire.name, phone: newHire.phone, ...hrDetails(newHire.phone), global_status: "active"
   });
   people.push(nhPerson);
 }
@@ -319,6 +329,41 @@ await post(opsBase, `/ops/v1/onboarding/cohorts/${nhCohort.cohort_id}/members`, 
   operator_ids: [nhOperator.operator_id]
 });
 console.log(`Seeded a mid-ramp new-hire (${newHire.name}) — cohort started ${rampStart}, ~Day ${newHire.rampDay} of the ramp today.`);
+
+// Every demo operator goes through the real agreement flow (accept, guarantor on
+// file, approval), or the operator app stops at "agreement not ready" on sign-in.
+const templates = (await get(opsBase, "/ops/v1/contract-templates")).data;
+for (const operatorClass of ["rider", "driver"]) {
+  if (templates.some((template) => template.operator_class === operatorClass && template.status === "active")) continue;
+  await post(opsBase, "/ops/v1/contract-templates", `realistic-seed-contract-${operatorClass}`, {
+    operator_class: operatorClass, title: "Demo agreement", body: "Demo agreement between Fleximotion Limited and {{legal_name}}."
+  });
+}
+const contracts = (await get(opsBase, "/ops/v1/contract-statuses")).data;
+for (const { personId, phone, externalId } of [...operators, { ...newHire, personId: nhPerson.person_id }]) {
+  const status = contracts.find((row) => row.person_id === personId)?.status;
+  if (status === "accepted" || status === "rejected") continue;
+  if (!status) {
+    const login = await fetch(`${foundationBase}/identity/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone_or_email: phone, pin: process.env.FLEXI_BOOTSTRAP_PIN || "000000" })
+    });
+    // No demo sign-in (existing person, own PIN, or no login): leave them as they are.
+    if (!login.ok) continue;
+    const headers = { Authorization: `Bearer ${(await login.json()).access_token}` };
+    const { gate } = await request(opsBase, "/ops/v1/my-contract", { headers });
+    if (gate.state !== "awaiting_acceptance") continue;
+    await request(opsBase, "/ops/v1/my-contract/accept", {
+      method: "POST", headers: { ...headers, "Idempotency-Key": `realistic-seed-accept-${externalId}` }, body: "{}"
+    });
+  }
+  await post(opsBase, "/ops/v1/documents", `realistic-seed-guarantor-${externalId}`, {
+    owner_type: "person", owner_id: personId, doc_type: "guarantor_form", label: "Demo guarantor form",
+    content_type: "application/pdf", content_base64: Buffer.from("%PDF-1.4\n% demo guarantor form\n%%EOF").toString("base64")
+  });
+  await post(opsBase, `/ops/v1/operator-contracts/${personId}/approve`, `realistic-seed-approve-${externalId}`, {});
+}
 
 // Deterministic per-operator/per-date variation so re-runs are idempotent
 // and the generated month looks organic rather than repeated.

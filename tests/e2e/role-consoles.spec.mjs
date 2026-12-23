@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { foundationApi, opsApi, paymentsApi } from "../support/e2e-servers.mjs";
 
 test.describe("role consoles", () => {
   test("manager console presents scoped multi-team oversight", async ({ page }) => {
-    await page.goto("/apps/manager-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510");
+    await page.goto(`/apps/manager-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`);
 
     await expect(page).toHaveTitle("Fleximotion Manager Console");
     await expect(page.getByRole("heading", { name: "Operations across your amoebas" })).toBeVisible();
@@ -10,7 +11,7 @@ test.describe("role consoles", () => {
     await expect(page.locator("#activeCount")).not.toHaveText("0");
     await expect(page.locator("#teamPortfolio .summary-card")).not.toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Escalations" })).toBeVisible();
-    await expect(page.locator("#escalationSummary article")).toHaveCount(6);
+    await expect(page.locator("#escalationSummary article")).toHaveCount(8);
 
     // Fleet map: fixture tracker reports one vehicle; the honesty list
     // names those without a feed.
@@ -25,7 +26,7 @@ test.describe("role consoles", () => {
     await expect(page.locator("#integrationList")).toContainText(/Payments|Identity|Tracker|Bolt/);
 
     // KPI tiles are links into their sections.
-    await expect(page.locator(".metrics > a")).toHaveCount(5);
+    await expect(page.locator(".metrics > a")).toHaveCount(6);
 
     // Managers can generate a daily report snapshot for the To date.
     await page.locator("#reportForm").getByRole("button", { name: "Generate report" }).click();
@@ -39,7 +40,7 @@ test.describe("role consoles", () => {
   });
 
   test("manager console computes P&L, records expenses and ranks the leaderboard", async ({ page }) => {
-    await page.goto("/apps/manager-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510");
+    await page.goto(`/apps/manager-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`);
     await expect(page.locator("#notice")).toContainText("Manager view is limited");
 
     await expect(page.getByRole("heading", { name: "Profit & loss" })).toBeVisible();
@@ -80,8 +81,39 @@ test.describe("role consoles", () => {
     expect((await leaderboardDownload).suggestedFilename()).toContain("fleximotion-leaderboard");
   });
 
+  test("manager overrules a supervisor's fault decision", async ({ page, request }) => {
+    const headers = { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json", "X-Actor-Person-Id": "person_founder_wole" };
+    const ops = `${opsApi}/ops/v1`;
+    const roster = (await (await request.get(`${ops}/operators`, { headers })).json()).data;
+    const rider = roster.find((item) => item.operator_status === "active" && item.amoeba_id === "amoeba_mainland");
+    const what = `Skidded at the junction ${Date.now()}`;
+    const filed = await (await request.post(`${ops}/accidents`, {
+      headers: { ...headers, "Idempotency-Key": `e2e-overrule-${Date.now()}` },
+      data: { operator_id: rider.operator_id, occurred_at: new Date().toISOString(), severity: "moderate", injuries: "none", location_desc: "Ojota", description: what }
+    })).json();
+    const decided = await request.post(`${ops}/accidents/${filed.accident_id}/fault`, {
+      headers: { ...headers, "Idempotency-Key": `e2e-overrule-fault-${Date.now()}` },
+      data: { fault: "at_fault", severity: "moderate", fault_reason: "Riding too fast." }
+    });
+    expect(decided.ok()).toBe(true);
+
+    await page.goto(`/apps/manager-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`);
+    await expect(page.locator("#notice")).toContainText("Manager view is limited");
+    const row = page.locator("#accidentList .data-row", { hasText: what });
+    await expect(row).toContainText("Supervisor: at fault");
+    await row.getByRole("button", { name: "Overrule" }).click();
+    const form = page.locator("#overruleForm");
+    await expect(page.locator("#overruleContext")).toContainText("supervisor: at fault");
+    await form.locator('[name="final_fault"]').selectOption("not_at_fault");
+    await form.locator('[name="override_reason"]').fill("Oil on the road.");
+    await form.getByRole("button", { name: "Overrule" }).click();
+    await expect(page.locator("#overruleDialog")).toBeHidden();
+    await expect(row).toContainText("Manager: not at fault");
+    await expect(row).toContainText("Oil on the road.");
+  });
+
   test("finance console separates available operational context from pending ledger data", async ({ page }) => {
-    await page.goto("/apps/finance-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510&paymentsApiBase=http://127.0.0.1:4542");
+    await page.goto(`/apps/finance-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}`);
 
     await expect(page).toHaveTitle("Fleximotion Finance Console");
     await expect(page.getByRole("heading", { name: "Collections and reconciliation status" })).toBeVisible();
@@ -107,7 +139,7 @@ test.describe("role consoles", () => {
   });
 
   test("finance console imports the real Uber Payment Transactions CSV", async ({ page }) => {
-    await page.goto("/apps/finance-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510&paymentsApiBase=http://127.0.0.1:4542");
+    await page.goto(`/apps/finance-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}`);
     await expect(page.locator("#notice")).toContainText("access is active", { timeout: 20000 });
     await page.getByText("Import / record Uber cash sources", { exact: false }).click();
     await page.locator("#paymentCsvInput").setInputFiles("tests/fixtures/uber-payment-transactions-sample.csv");
@@ -135,7 +167,7 @@ test.describe("role consoles", () => {
   });
 
   test("finance console can run the sandbox Monnify test flow", async ({ page }) => {
-    await page.goto("/apps/finance-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510&paymentsApiBase=http://127.0.0.1:4542");
+    await page.goto(`/apps/finance-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}`);
 
     await expect(page.locator("#providerMode")).toContainText("simulated");
     await page.locator("#runSandboxTest").click();
@@ -145,7 +177,7 @@ test.describe("role consoles", () => {
   });
 
   test("analytics console presents Net Earnings control signals", async ({ page }) => {
-    await page.goto("/apps/analytics-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510&paymentsApiBase=http://127.0.0.1:4542&labourCostPerHour=2500&dailyOverheads=50000");
+    await page.goto(`/apps/analytics-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}&labourCostPerHour=2500&dailyOverheads=50000`);
 
     await expect(page).toHaveTitle("Fleximotion Analytics Console");
     await expect(page.getByRole("heading", { name: "Net Earnings control room" })).toBeVisible();
@@ -203,7 +235,7 @@ test.describe("role consoles", () => {
   });
 
   test("analytics console switches day week and month review periods", async ({ page }) => {
-    await page.goto("/apps/analytics-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510&paymentsApiBase=http://127.0.0.1:4542&labourCostPerHour=2500&dailyOverheads=50000");
+    await page.goto(`/apps/analytics-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}&labourCostPerHour=2500&dailyOverheads=50000`);
 
     await expect(page.locator("#notice")).toContainText("Analytics view uses Net Earnings");
     await expect(page.locator("[data-period-mode='day']")).toHaveClass(/active/);
@@ -227,14 +259,14 @@ test.describe("role consoles", () => {
 
   test("role consoles do not create horizontal page overflow", async ({ page }) => {
     for (const app of ["manager-console", "finance-console", "analytics-console"]) {
-      await page.goto(`/apps/${app}/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510&paymentsApiBase=http://127.0.0.1:4542`);
+      await page.goto(`/apps/${app}/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}`);
       await expect(page.locator("#notice")).not.toContainText("Loading");
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
       expect(overflow).toBe(false);
     }
 
     await page.setViewportSize({ width: 620, height: 900 });
-    await page.goto("/apps/analytics-console/?opsApiBase=http://127.0.0.1:4530&foundationApiBase=http://127.0.0.1:4510&paymentsApiBase=http://127.0.0.1:4542&adminLabourCostNg=50000&operatorLabourSharePct=25");
+    await page.goto(`/apps/analytics-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}&adminLabourCostNg=50000&operatorLabourSharePct=25`);
     await expect(page.locator("#notice")).not.toContainText("Loading");
     const narrowOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     expect(narrowOverflow).toBe(false);

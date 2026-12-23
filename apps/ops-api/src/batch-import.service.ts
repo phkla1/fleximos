@@ -267,7 +267,10 @@ export class BatchImportService {
     start_date: ["start date", "employment date", "hire date", "joined", "date joined", "ramp start"],
     daily_revenue_target_ngn: ["target", "daily target", "revenue target"],
     vehicle_plate: ["vehicle plate", "plate", "bike plate", "assigned vehicle"],
-    status: ["status", "operator status"]
+    status: ["status", "operator status"],
+    // Last, so an "Email address" or "Site address" column is claimed above.
+    drivers_licence_no: ["licence", "license"],
+    residential_address: ["address"]
   };
 
   async importOperators(body: Body, actorPersonId: string): Promise<ImportReport> {
@@ -335,6 +338,29 @@ export class BatchImportService {
         continue;
       }
 
+      // An explicit class wins, else driver→driver, else rider.
+      const userClass = rec.operator_class
+        ? String(rec.operator_class).trim().toLowerCase()
+        : (operatorType === "driver" ? "driver" : "rider");
+      const residentialAddress = rec.residential_address ? String(rec.residential_address).trim() : undefined;
+      const licenceNo = rec.drivers_licence_no ? String(rec.drivers_licence_no).trim() : undefined;
+      const hasUser = Boolean(existingPerson)
+        && users.some((u: any) => u.person_id === existingPerson.person_id && u.status === "active");
+      // HR refuses an operator login for an incomplete person. Say so in the
+      // preview, before anything is written, not row by row at commit.
+      if (!hasUser) {
+        const missing = [
+          (existingPerson ? existingPerson.residential_address : residentialAddress) ? "" : "residential address",
+          (existingPerson ? existingPerson.nin : nin) ? "" : "NIN",
+          (existingPerson ? existingPerson.phone : phone) ? "" : "phone",
+          userClass !== "driver" || (existingPerson ? existingPerson.drivers_licence_no : licenceNo) ? "" : "driver's licence no."
+        ].filter(Boolean);
+        if (missing.length) {
+          fail(`missing ${missing.join(", ")}${existingPerson ? " on the existing person record" : ""}`);
+          continue;
+        }
+      }
+
       if (dryRun) {
         const notes = [
           existingPerson ? "existing person — will attach operator" : undefined,
@@ -349,20 +375,14 @@ export class BatchImportService {
         let personId = existingPerson?.person_id;
         if (!personId) {
           const person = await this.foundationPost("/identity/v1/people", this.idemKey("person"), {
-            display_name: displayName, legal_name: displayName, phone, email, nin, global_status: "active"
+            display_name: displayName, legal_name: displayName, phone, email, nin,
+            residential_address: residentialAddress, drivers_licence_no: licenceNo, global_status: "active"
           });
           personId = person.person_id;
           people.push(person);
         }
         let initialPin: string | undefined;
-        const hasUser = users.some((u: any) => u.person_id === personId && u.status === "active");
         if (!hasUser) {
-          // An operator user needs its pay class (rider/driver); the identity
-          // service rejects the account without it. Mirror createOperator's
-          // default: explicit class wins, else driver→driver, else rider.
-          const userClass = rec.operator_class
-            ? String(rec.operator_class).toLowerCase()
-            : (operatorType === "driver" ? "driver" : "rider");
           const user = await this.foundationPost("/identity/v1/users", this.idemKey("user"), {
             person_id: personId, roles: ["operator"], status: "active", operator_class: userClass
           });
@@ -537,7 +557,8 @@ export class BatchImportService {
     legal_name: ["full name", "name", "legal name", "staff name", "full names"],
     phone: ["phone", "msisdn", "mobile", "phone number", "contact"],
     nin: ["nin", "national id"],
-    email: ["email", "e mail"]
+    email: ["email", "e mail"],
+    residential_address: ["address"] // after email, so "Email address" stays an email
   };
 
   // Display name = full first name + the first letter of the surname, capitalised.
@@ -582,10 +603,13 @@ export class BatchImportService {
         rows.push({ row: rowNo, status: "skip", reason: "person already exists", label, person_id: existing.person_id });
         continue;
       }
+      const residentialAddress = rec.residential_address ? String(rec.residential_address).trim() : undefined;
+      if (!residentialAddress) { fail("missing residential address"); continue; }
       if (dryRun) { rows.push({ row: rowNo, status: "create", reason: `display name → ${displayName}`, label }); continue; }
       try {
         const person = await this.foundationPost("/identity/v1/people", this.idemKey("person"), {
-          display_name: displayName, legal_name: legalName, phone, email, nin, global_status: "active"
+          display_name: displayName, legal_name: legalName, phone, email, nin,
+          residential_address: residentialAddress, global_status: "active"
         });
         people.push(person);
         rows.push({ row: rowNo, status: "create", label, person_id: person.person_id });

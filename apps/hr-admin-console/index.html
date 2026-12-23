@@ -26,6 +26,7 @@
           <a href="#sites"><span class="nav-ic">📍</span>Sites</a>
           <p class="nav-group">Compensation</p>
           <a href="#flexi-points"><span class="nav-ic">★</span>Flexi Points</a>
+          <a href="#accident-kpi"><span class="nav-ic">⛊</span>Accident-free bonus</a>
           <a href="#attendance"><span class="nav-ic">⏰</span>Attendance</a>
           <p class="nav-group">Onboarding</p>
           <a href="#contract-templates"><span class="nav-ic">📄</span>Contract templates</a>
@@ -300,6 +301,32 @@
               <label>Final-check milestone (points)<input name="audit_points" type="number" min="1" step="1" value="600" required /></label>
               <label>Transfer window (days)<input name="transfer_window_days" type="number" min="1" step="1" value="14" required /></label>
               <button type="submit">Save programme</button>
+            </form>
+          </details>
+        </section>
+
+        <!-- ============ ACCIDENT-FREE BONUS ============ -->
+        <section id="accident-kpi" class="panel view">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Compensation</p><h2>Accident-free bonus</h2></div>
+            <span id="accidentKpiConn" class="subtle"></span>
+          </div>
+          <p class="panel-intro">Each accident that is the rider's fault adds points for that month. Reach the limit and the month's accident-free bonus is lost. Supervisors decide fault, managers can overrule, and only owners and admins can change these numbers.</p>
+          <div id="accidentKpiSummary" class="fp-summary"></div>
+          <details class="create">
+            <summary>Change the rules</summary>
+            <form id="accidentKpiForm" class="create-form fp-form">
+              <label>Minor accident (points)<input name="points_minor" type="number" min="0" step="1" required /></label>
+              <label>Moderate accident (points)<input name="points_moderate" type="number" min="0" step="1" required /></label>
+              <label>Major accident (points)<input name="points_major" type="number" min="1" step="1" required /></label>
+              <label>Warn the rider at (points)<input name="warn_points" type="number" min="1" step="1" required /></label>
+              <label>Bonus lost at (points)<input name="forfeit_points" type="number" min="1" step="1" required /></label>
+              <label>One major accident<select name="major_forfeits_outright">
+                <option value="false">Counts by its points</option>
+                <option value="true">Always loses the bonus</option>
+              </select></label>
+              <p class="form-hint">Applies as soon as you save, to accidents already recorded as well as new ones.</p>
+              <button type="submit">Save rules</button>
             </form>
           </details>
         </section>

@@ -1070,6 +1070,17 @@ export class DepthService {
        GROUP BY o.amoeba_id`,
       [periodStart, periodEnd]
     );
+    // Accidents are their own record but the same kind of cost, on the same
+    // footing: a closed accident's vehicle damage, dated by when it was closed.
+    const accidentCosts = await this.db.many<any>(
+      `SELECT o.amoeba_id, SUM(a.vehicle_damage_cost_ngn) AS amount_ngn
+       FROM ops_accidents a
+       JOIN ops_operators o ON o.operator_id = a.operator_id
+       WHERE a.status = 'closed' AND a.vehicle_damage_cost_ngn IS NOT NULL
+         AND a.closed_at::date BETWEEN $1 AND $2
+       GROUP BY o.amoeba_id`,
+      [periodStart, periodEnd]
+    );
 
     const transferEvents = await this.db.many<any>(
       `SELECT from_amoeba_id, to_amoeba_id, SUM(amount_ngn) AS amount_ngn
@@ -1107,7 +1118,8 @@ export class DepthService {
         .map((row) => ({ category: row.category, amount_ngn: Number(row.amount_ngn) }));
       const directTotal = expenseBreakdown.reduce((sum, row) => sum + row.amount_ngn, 0);
       const maintenance = Number(maintenanceCosts.find((row) => row.amoeba_id === amoebaId)?.amount_ngn || 0);
-      const incident = Number(incidentCosts.find((row) => row.amoeba_id === amoebaId)?.amount_ngn || 0);
+      const incident = Number(incidentCosts.find((row) => row.amoeba_id === amoebaId)?.amount_ngn || 0)
+        + Number(accidentCosts.find((row) => row.amoeba_id === amoebaId)?.amount_ngn || 0);
       const centralAllocation = totalHeadcount ? (centralTotal * operators) / totalHeadcount : 0;
       const transferCredits = transferEvents
         .filter((row) => row.from_amoeba_id === amoebaId)
