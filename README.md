@@ -119,6 +119,54 @@ npm run validate:openapi
 - `deploy/linode/README.md` — full Linode runbook with installer, systemd units and nginx site.
 - `docs/acceptance-tests/` — per-role acceptance test scripts that double as training guides (operator, supervisor, manager, finance, admin, executive analytics).
 
+### Deploying to QA and production (live Linode box)
+
+QA and production are **two co-resident checkouts on one Linode host**, both tracking
+`origin/main`. There is no separate QA branch — the QA/prod split is *when each box
+pulls*: land a change on `main`, pull it on QA, verify, then pull it on production.
+
+| Instance | Checkout | URL | pm2 processes |
+| --- | --- | --- | --- |
+| QA | `~/qamos` | https://qamos.hyve.com.ng | `qamos-foundation`, `qamos-frontend`, `qamos-ops-api`, `qamos-payments` |
+| Production | `~/fleximos` | https://fleximos.hyve.com.ng | `fleximos-foundation`, `fleximos-frontend`, `fleximos-ops-api`, `fleximos-payments` |
+
+- **SSH:** `ssh lawani@212.71.252.254`. Node is installed via nvm — prefix pm2/npm
+  commands with `export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH`.
+- **Agent forwarding is required for git.** The box has **no GitHub key of its own**,
+  so any `git fetch`/`git pull` must run over `ssh -A …` (forwards your local key).
+  Without `-A` the pull fails with `Permission denied (publickey)`.
+- **Data is safe across pulls/restarts.** Databases are PostgreSQL (`fleximos_prod_*`
+  and the qamos DBs) living outside the checkouts, so code updates never touch data.
+
+Deploy flow:
+
+```bash
+# 1. From a dev checkout: commit, then land on main (both boxes track origin/main).
+git push origin HEAD:main
+
+# 2. QA first — pull with agent forwarding, then restart only the affected process(es).
+ssh -A lawani@212.71.252.254 \
+  'cd ~/qamos && git pull --ff-only && \
+   export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH && \
+   pm2 restart qamos-ops-api --update-env'   # pick the process(es) your change touches
+
+# 3. After verifying QA, promote the identical commit to production.
+ssh -A lawani@212.71.252.254 \
+  'cd ~/fleximos && git pull --ff-only && \
+   export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH && \
+   pm2 restart fleximos-ops-api --update-env'
+```
+
+- Static assets (console `assets/*`, `index.html`) and test files need **no** pm2
+  restart — the pull alone updates what nginx serves. Restart a process only when its
+  server code changed; `pm2 restart all --update-env` after an env change.
+- **WIP caveat — do not clobber a dirty box.** Features are sometimes built directly on
+  QA as uncommitted edits before they are committed to `main`. If a box's working tree
+  is dirty, `git pull` **aborts** when the incoming commit touches those same files
+  (`untracked working tree files would be overwritten by merge`, or local-modification
+  conflicts). Reconcile that WIP first — commit it to `main`, or remove the untracked
+  files that the incoming commit now supersedes — and never force-overwrite it blind.
+
 ## Current Contract Files
 
 - `api-contracts/openapi/identity.v1.json`
