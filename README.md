@@ -166,6 +166,8 @@ ssh -A lawani@212.71.252.254 \
   (`untracked working tree files would be overwritten by merge`, or local-modification
   conflicts). Reconcile that WIP first — commit it to `main`, or remove the untracked
   files that the incoming commit now supersedes — and never force-overwrite it blind.
+  The step-by-step **drift-reconciliation runbook** (prove the box holds nothing unique,
+  then reset losslessly) lives in `deploy/linode/README.md` §6.
 
 ## Current Contract Files
 

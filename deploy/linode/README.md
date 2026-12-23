@@ -396,17 +396,113 @@ autorestart off — so the systemd timer is no longer needed.)
 
 ## 6. Updating the deployment
 
+### This host runs two instances (QA and production)
+
+One Linode box (`ssh lawani@212.71.252.254`) hosts **two separate checkouts**, each
+with its own pm2 processes, nginx vhost and PostgreSQL databases, **both tracking
+`origin/main`**. There is no QA branch — the QA/prod split is *when each checkout
+pulls*: land on `main`, pull on QA, verify, then pull on production.
+
+| Instance | Checkout | URL | pm2 processes | Databases |
+| --- | --- | --- | --- | --- |
+| QA | `~/qamos` | https://qamos.hyve.com.ng | `qamos-foundation`, `qamos-frontend`, `qamos-ops-api`, `qamos-payments` | qamos DBs |
+| Production | `~/fleximos` | https://fleximos.hyve.com.ng | `fleximos-foundation`, `fleximos-frontend`, `fleximos-ops-api`, `fleximos-payments` | `fleximos_prod_*` |
+
+- **Node is on nvm.** Prefix pm2/npm/git-driven commands with
+  `export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH`.
+- **Agent forwarding is required for git.** The box holds **no GitHub key**, so any
+  `git fetch`/`git pull` must run over **`ssh -A …`** (forwards your local key).
+  Without `-A`: `Permission denied (publickey)`.
+- **`pm2 list` shows BOTH instances.** Never `pm2 restart all` — it bounces the other
+  instance too. Always name the `qamos-*` or `fleximos-*` processes explicitly.
+- **The ops process (`*-ops-api`) runs TypeScript directly via `tsx`** (see
+  `pm2 describe <proc>` → interpreter). A restart picks up new `.ts` source with **no
+  build step**; its boot also applies the idempotent schema init, so a restart is how a
+  new table/route goes live.
+- Databases live outside the checkouts (PostgreSQL), so pulls and restarts never lose
+  data. The ops process embeds the worker/scheduler — never start a separate worker.
+
+### Promoting a change (QA → production)
+
 ```bash
-cd ~/fleximos
-git pull
-npm ci
-pm2 restart all          # or, if still on systemd units:
-# systemctl --user restart fleximos-foundation fleximos-ops-api fleximos-payments fleximos-ops-worker fleximos-frontend
+# 1. From a dev checkout: commit, then land on main (both instances track origin/main).
+git push origin HEAD:main
+
+# 2. QA first.
+ssh -A lawani@212.71.252.254 'cd ~/qamos && git pull --ff-only && \
+  export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH && \
+  pm2 restart qamos-ops-api --update-env'     # name only the process(es) whose code changed
+
+# 3. Verify QA (front-end 200, new routes mapped, logs clean), then promote the same commit.
+ssh -A lawani@212.71.252.254 'cd ~/fleximos && git pull --ff-only && \
+  export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH && \
+  pm2 restart fleximos-ops-api --update-env'
 ```
 
-Databases live in `~/fleximos-data`, so restarts and code updates never lose
-data. This box runs under **pm2** (`pm2 list`), and the ops process embeds the
-worker/scheduler — never start a separate worker (it corrupts the PGlite dir).
+- Static assets (`apps/*/assets/*`, `index.html`, service workers) are served by nginx
+  straight from disk — the pull alone makes them live, **no restart**. Restart a process
+  only when *its* server code changed (`apps/ops-api/**` → `*-ops-api`, etc.).
+- **Health-check after a restart:**
+  `curl -skI https://<host>/apps/ops-console/ | head -1` (expect `200`), then on the box
+  `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:<ops-port>/health` and a new
+  route (expect `200`/`401`, **not** `500`), and
+  `pm2 logs <proc> --lines 60 --nostream | grep -iE 'error|exception|fail'` — expect
+  `Nest application successfully started` and no *new* errors.
+
+### Drift reconciliation — bringing a diverged checkout back onto `main`
+
+A feature is sometimes built **directly on QA as uncommitted edits** (and loose untracked
+files) before it is committed to `main` from a dev worktree. The box then holds a stale
+copy of work that is already on `main`, and a plain `git pull` **aborts**
+(`untracked working tree files would be overwritten by merge`, or local-modification
+conflicts). Resist the urge to force it.
+
+> **Rule: never `git reset --hard` or force a pull blind.** A dirty box may hold work that
+> exists *nowhere else*. First **prove** the box has nothing unique, then reset. If any
+> check below reports a difference, **STOP** and reconcile that work into `main` first
+> (commit/cherry-pick it), because the reset in step 4 is irreversible on the box.
+
+Run steps 1–3 read-only (swap `~/qamos`↔`~/fleximos` for the instance you are fixing):
+
+```bash
+# 1) Any commit on the box that is NOT on main?  (empty = none; any line = STOP, push it first)
+ssh -A lawani@212.71.252.254 'cd ~/qamos && git fetch -q origin && git log --oneline origin/main..HEAD'
+
+# 2) Does every edited tracked file already match origin/main?  (all SAME = safe; any DIFFERS = STOP)
+ssh -A lawani@212.71.252.254 'cd ~/qamos && for p in $(git diff HEAD --name-only); do
+  git diff --quiet origin/main -- "$p" && echo "SAME     $p" || echo "DIFFERS  $p"; done'
+
+# 3) Is every untracked file identical to its committed version on main?
+#    (all IDENTICAL = safe; any DIFFERS or BOX-ONLY = STOP)
+ssh -A lawani@212.71.252.254 'cd ~/qamos && for p in $(git ls-files --others --exclude-standard); do
+  if git cat-file -e origin/main:"$p" 2>/dev/null; then
+    git diff --no-index -q <(git show origin/main:"$p") "$p" >/dev/null 2>&1 \
+      && echo "IDENTICAL  $p" || echo "DIFFERS    $p"
+  else echo "BOX-ONLY   $p"; fi; done'
+```
+
+**Only if 1 found no commits, 2 printed SAME for every file, and 3 printed IDENTICAL for
+every file** is the box a pure stale copy of `main` — reset it losslessly:
+
+```bash
+# 4) Lossless reset: drop the (confirmed-identical) untracked files, fast-forward onto main.
+ssh -A lawani@212.71.252.254 'cd ~/qamos && git fetch -q origin && \
+  git ls-files --others --exclude-standard | xargs -r rm -f && \
+  git reset --hard origin/main && git status -sb && git ls-files --others --exclude-standard'
+# status should be clean and list no untracked files.
+```
+
+Then restart only the processes whose server code changed and health-check, exactly as in
+the promotion flow above. (`reset --hard` would overwrite the identical untracked files on
+its own; removing them first just keeps the result tidy — never remove untracked files
+before step 3 confirms each is identical or superseded.)
+
+**Worked example (23 Dec 2026):** `~/qamos` held the accident-tracking + earnings-wallet
+build as 4 untracked `apps/ops-api/src/*.ts` files plus edits across ~24 tracked files,
+while the same work was already committed to `main` as `49548d0`. Steps 1–3 showed **no
+box-only commits, every edited file SAME-as-main, every untracked file IDENTICAL** → the
+step-4 reset synced QA with zero loss; production (`~/fleximos`, clean) then took it by a
+plain fast-forward + `tsx` restart.
 
 **Clean reset for UAT** (empty org for personnel to build from scratch — keeps
 only the founder person + config defaults like pace profiles and platform
