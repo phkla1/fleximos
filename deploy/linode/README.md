@@ -442,6 +442,8 @@ ssh -A lawani@212.71.252.254 'cd ~/fleximos && git pull --ff-only && \
 - Static assets (`apps/*/assets/*`, `index.html`, service workers) are served by nginx
   straight from disk — the pull alone makes them live, **no restart**. Restart a process
   only when *its* server code changed (`apps/ops-api/**` → `*-ops-api`, etc.).
+- **If `package-lock.json` changed**, run `npm ci` in that checkout after the pull and
+  before the restart (with the PATH line above).
 - **Health-check after a restart:**
   `curl -skI https://<host>/apps/ops-console/ | head -1` (expect `200`), then on the box
   `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:<ops-port>/health` and a new
@@ -476,7 +478,7 @@ ssh -A lawani@212.71.252.254 'cd ~/qamos && for p in $(git diff HEAD --name-only
 #    (all IDENTICAL = safe; any DIFFERS or BOX-ONLY = STOP)
 ssh -A lawani@212.71.252.254 'cd ~/qamos && for p in $(git ls-files --others --exclude-standard); do
   if git cat-file -e origin/main:"$p" 2>/dev/null; then
-    git diff --no-index -q <(git show origin/main:"$p") "$p" >/dev/null 2>&1 \
+    git show origin/main:"$p" | cmp -s - "$p" \
       && echo "IDENTICAL  $p" || echo "DIFFERS    $p"
   else echo "BOX-ONLY   $p"; fi; done'
 ```

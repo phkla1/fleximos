@@ -14,6 +14,7 @@
     </header>
     <nav class="tabs" aria-label="Finance sections">
       <a href="#collections">Collections readiness</a>
+      <a href="#costs">Cost figures</a>
       <a href="#pricing">Delivery pricing</a>
       <a href="#periods">Close history</a>
       <a href="#provisioning">Operator accounts</a>
@@ -34,6 +35,10 @@
       <span class="range-label" id="rangeLabel"></span>
     </div>
     <main>
+      <aside id="costBanner" class="cost-banner" role="alert" hidden>
+        <div><strong id="costBannerTitle"></strong><p id="costBannerText"></p></div>
+        <button type="button" id="costBannerButton">Enter figures</button>
+      </aside>
       <section id="collections" class="overview-band">
         <div><p class="eyebrow">Scoped finance view</p><h1>Collections and reconciliation status</h1><p class="subtle">The workspace is ready for Monnify events; unavailable monetary states are shown explicitly.</p></div>
       </section>
@@ -45,6 +50,43 @@
         <article><span>Fuel / mileage exceptions</span><strong id="exceptionCount">0</strong></article>
       </section>
       <p id="notice" class="notice" role="status"></p>
+
+      <section id="costs" class="workspace-section">
+        <div class="section-heading"><div><p class="eyebrow">Needed for profit and breakeven</p><h2 id="costGapsTitle">Checking cost figures</h2></div></div>
+        <p class="section-intro" id="costGapsContext"></p>
+        <div id="costGapsList" class="data-list compact-list"></div>
+        <div id="costEntry" hidden>
+          <details class="readiness-panel" style="margin-top:14px" id="dailyCostPanel">
+            <summary style="font-weight:750;cursor:pointer">Enter overhead, admin staff cost and driver pay</summary>
+            <form id="dailyCostForm" class="form-grid">
+              <label>Daily overhead (₦)<input name="daily_overhead_ngn" type="number" min="1" step="any" /></label>
+              <label>Admin staff daily cost (₦)<input name="admin_staff_daily_cost_ngn" type="number" min="1" step="any" /></label>
+              <label>Monthly pay per driver (₦)<input name="driver_monthly_pay_ngn" type="number" min="1" step="any" /></label>
+              <label>Applies from<input name="effective_from" type="date" required /></label>
+              <p class="section-intro wide-field" style="margin:0">Fill in what you know and leave the rest blank. Overhead covers shared costs such as rent and utilities; leave fuel out. Profit is recalculated from the date you choose, including past months. Rider pay is worked out automatically.</p>
+              <div class="wide-field"><button type="submit">Save figures</button></div>
+            </form>
+          </details>
+          <details class="readiness-panel" style="margin-top:14px" id="expensePanel">
+            <summary style="font-weight:750;cursor:pointer">Record an expense</summary>
+            <form id="expenseForm" class="form-grid">
+              <label>Date<input name="expense_date" type="date" required /></label>
+              <label>Charge to<select name="amoeba_id" id="expenseAmoeba"></select></label>
+              <label>Category<select name="category">
+                <option value="fuel">Fuel</option><option value="maintenance">Maintenance</option><option value="rent">Rent</option>
+                <option value="salaries">Salaries</option><option value="utilities">Utilities</option><option value="overhead">Overhead</option><option value="other">Other</option>
+              </select></label>
+              <label>Amount (₦)<input name="amount_ngn" type="number" min="0.01" step="0.01" required /></label>
+              <label>Description<input name="description" maxlength="300" /></label>
+              <label>Receipt or reference<input name="evidence_reference" /></label>
+              <p class="section-intro wide-field" style="margin:0">Counted in the P&amp;L. Do not repeat a cost that is already in the daily overhead or admin staff cost.</p>
+              <div class="wide-field"><button type="submit">Save expense</button></div>
+            </form>
+          </details>
+        </div>
+        <h3 class="sub-section-heading">Expenses this month</h3>
+        <div id="expenseList" class="data-list compact-list"></div>
+      </section>
 
       <section class="workspace-section">
         <div class="readiness-band">

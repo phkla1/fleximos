@@ -187,6 +187,10 @@ button.secondary:hover { filter: none; background: #dbe6dc; box-shadow: none; }
 .metric-pending strong { color: var(--blue); font-size: 18px; line-height: 1.2; }
 .notice { min-height: 24px; margin: 16px 0 0; color: var(--green-dark); font-weight: 750; }
 .notice.error { color: var(--red); }
+.cost-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 0 0 20px; padding: 15px 18px; border: 1px solid var(--red); border-left-width: 5px; border-radius: var(--radius); background: #fbeeec; }
+.cost-banner[hidden] { display: none; }
+.cost-banner strong { color: var(--red); font-size: 17px; }
+.cost-banner p { margin: 4px 0 0; }
 
 .workspace-section { margin-top: 30px; padding-top: 28px; border-top: 1px solid var(--line); scroll-margin-top: 132px; }
 .section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 15px; }

@@ -144,3 +144,20 @@ test("a disabled programme settles nothing", async () => {
   assert.equal(awards.size, 0);
   assert.equal(deletes.length, 0);
 });
+
+test("a driver never wins: the best rider does, and an all-driver amoeba has no award", async () => {
+  const { service, awards } = fakeDeps({
+    board: [
+      row({ operator_id: "op_driver", combined_earned_ngn: 70000 }),
+      row({ operator_id: "op_rider", combined_earned_ngn: 30000 }),
+      row({ operator_id: "op_driver2", combined_earned_ngn: 65000, amoeba_id: "amb_2" })
+    ],
+    operators: [
+      { operator_id: "op_driver", operator_class: "driver" }, { operator_id: "op_rider", operator_class: "rider" },
+      { operator_id: "op_driver2", operator_class: "driver" }
+    ]
+  });
+  await service.settleAwards("2026-12-24");
+  assert.equal(awards.get("2026-12-24|amb_1").operator_id, "op_rider");
+  assert.equal(awards.has("2026-12-24|amb_2"), false);
+});

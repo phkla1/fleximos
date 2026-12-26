@@ -3,7 +3,13 @@ import { AccidentsService } from "./accidents.service.js";
 import type { OpsActor, OpsDataScope } from "./auth.service.js";
 import { DatabaseService } from "./database.service.js";
 import { DeliveriesService } from "./deliveries.service.js";
+import { OnboardingService } from "./onboarding.service.js";
 import { OpsService } from "./ops.service.js";
+
+type RampResolver = Awaited<ReturnType<OnboardingService["rampResolver"]>>;
+type DeliveryByDay = Awaited<ReturnType<DeliveriesService["operatorAllocatedByDay"]>>;
+// Loaded once and reused when working out a month for many people.
+type SharedInputs = { ramp: RampResolver; deliveries: DeliveryByDay };
 
 // Operator Earnings & Wallet — v1 (docs/Operator-Earnings-Wallet-Spec.md).
 //
@@ -20,7 +26,8 @@ export class EarningsService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(DeliveriesService) private readonly deliveries: DeliveriesService,
-    @Inject(AccidentsService) private readonly accidents: AccidentsService
+    @Inject(AccidentsService) private readonly accidents: AccidentsService,
+    @Inject(OnboardingService) private readonly onboarding: OnboardingService
   ) {}
 
   private round2(value: number) {
@@ -68,9 +75,9 @@ export class EarningsService {
   // The rider's effective daily net target. Resolved the same way the rest of
   // the system gates it: a per-operator override wins, else the pace profile for
   // the assigned vehicle's type (accommodated rate when the operator is
-  // accommodated and one is set). NOTE: this keys off vehicle_type, so a rider
-  // sitting on a car vehicle inherits the car target — the class-vs-vehicle
-  // target question is the amoeba-target-model redesign, out of scope here.
+  // accommodated and one is set). With no vehicle registered it falls back to the
+  // operator's class, exactly as the team board does — never to ₦0, which would
+  // make every day count as off target.
   private async resolveDailyTarget(operator: any): Promise<number> {
     if (operator.daily_revenue_target_ngn != null && Number(operator.daily_revenue_target_ngn) > 0) {
       return Number(operator.daily_revenue_target_ngn);
@@ -85,7 +92,7 @@ export class EarningsService {
        LEFT JOIN LATERAL (
          SELECT daily_target_ngn, daily_target_accommodated_ngn
          FROM ops_revenue_pace_profiles
-         WHERE vehicle_type = v.vehicle_type
+         WHERE vehicle_type = COALESCE(v.vehicle_type, CASE WHEN o.operator_class = 'driver' THEN 'car' ELSE 'motorbike' END)
            AND effective_from <= $2 AND (effective_to IS NULL OR effective_to >= $2)
          ORDER BY effective_from DESC LIMIT 1
        ) p ON TRUE
@@ -98,7 +105,7 @@ export class EarningsService {
   // Per-day combined picture for one operator over a window: verified ride net
   // (authoritative only — a point/KPI must reward confirmed revenue), attributed
   // delivery earnings, trips and online hours. Keyed by YYYY-MM-DD.
-  private async dailyRows(operator: any, start: string, end: string) {
+  private async dailyRows(operator: any, start: string, end: string, deliveries?: DeliveryByDay) {
     const rideRows = await this.db.many<any>(
       `SELECT record_date,
               SUM(net_earnings_ngn) AS ride_ngn,
@@ -118,7 +125,7 @@ export class EarningsService {
         delivery: 0
       });
     }
-    const deliveryAll = await this.deliveries.operatorAllocatedByDay(start, end);
+    const deliveryAll = deliveries || await this.deliveries.operatorAllocatedByDay(start, end);
     const deliveryByDay = deliveryAll.get(operator.operator_id) || new Map<string, number>();
     for (const [day, ngn] of deliveryByDay) {
       const cur = byDay.get(day) || { ride: 0, trips: 0, hours: 0, delivery: 0 };
@@ -140,19 +147,73 @@ export class EarningsService {
     };
   }
 
+  // The same-day cash bonus for one day's net. The threshold depends ONLY on
+  // accommodation (owner decision, 24 Dec 2026): never on the learning ramp, a
+  // personal target override or the vehicle.
+  private cashThreshold(operator: any, cfg: any): number {
+    return Number(operator.accommodated ? cfg.cash_bonus_threshold_accommodated_ngn : cfg.cash_bonus_threshold_ngn);
+  }
+
+  private cashBonusFor(net: number, threshold: number, cfg: any): number {
+    if (!(threshold > 0) || net < threshold) return 0;
+    return Number(cfg.cash_bonus_base_ngn)
+      + Number(cfg.cash_bonus_step_ngn) * Math.floor((net - threshold) / Number(cfg.cash_bonus_step_size_ngn));
+  }
+
+  async sharedInputs(periodYm: string): Promise<SharedInputs> {
+    const win = this.monthWindow(periodYm);
+    const [ramp, deliveries] = await Promise.all([
+      this.onboarding.rampResolver(), this.deliveries.operatorAllocatedByDay(win.start, win.windowEnd)
+    ]);
+    return { ramp, deliveries };
+  }
+
+  // Cash bonuses earned by these riders between two dates, by operator.
+  async cashBonuses(riders: any[], start: string, end: string): Promise<Map<string, number>> {
+    const [cfg, rides, deliveries] = await Promise.all([
+      this.config(),
+      this.db.many<any>(
+        `SELECT operator_id, record_date, SUM(net_earnings_ngn) AS net_ngn FROM ops_platform_daily_records
+         WHERE record_date BETWEEN $1 AND $2 AND data_quality = 'authoritative' GROUP BY operator_id, record_date`,
+        [start, end]
+      ),
+      this.deliveries.operatorAllocatedByDay(start, end)
+    ]);
+    const nets = new Map<string, Map<string, number>>();
+    const add = (operatorId: string, date: string, ngn: number) => {
+      const days = nets.get(operatorId) || new Map<string, number>();
+      days.set(date, (days.get(date) || 0) + ngn);
+      nets.set(operatorId, days);
+    };
+    for (const row of rides) add(row.operator_id, this.dayKey(row.record_date), Number(row.net_ngn || 0));
+    for (const [operatorId, days] of deliveries) for (const [date, ngn] of days) add(operatorId, date, Number(ngn || 0));
+    return new Map(riders.map((rider) => {
+      const threshold = this.cashThreshold(rider, cfg);
+      const total = [...(nets.get(rider.operator_id)?.values() || [])]
+        .reduce((sum, net) => sum + this.cashBonusFor(this.round2(net), threshold, cfg), 0);
+      return [rider.operator_id, total];
+    }));
+  }
+
   // Month-to-date standing for one operator. Pure compute from ingested data +
   // config + supervisor excuses — reproducible, nothing stored is required.
-  async monthStanding(operator: any, periodYm = this.currentPeriod()) {
+  async monthStanding(operator: any, periodYm = this.currentPeriod(), shared?: SharedInputs) {
     const cfg = await this.config();
     const win = this.monthWindow(periodYm);
     const target = await this.resolveDailyTarget(operator);
-    const threshold = target + Number(cfg.cash_bonus_threshold_margin_ngn);
-    const stepSize = Number(cfg.cash_bonus_step_size_ngn);
+    // While a rider is learning, a target day is judged against that day's reduced
+    // target (owner decision, 24 Dec 2026).
+    const ramp = shared?.ramp || await this.onboarding.rampResolver();
+    const targetOn = (date: string) => {
+      const step = ramp.multiplierFor(operator.operator_id, date);
+      return step.started && step.multiplier < 1 ? Math.round(target * step.multiplier) : target;
+    };
+    const threshold = this.cashThreshold(operator, cfg);
     const required = Number(cfg.target_days_required);
     const minJobs = Number(cfg.worked_min_jobs);
     const minHours = Number(cfg.worked_min_hours);
 
-    const rows = await this.dailyRows(operator, win.start, win.windowEnd);
+    const rows = await this.dailyRows(operator, win.start, win.windowEnd, shared?.deliveries);
     const excuseRows = await this.db.many<any>(
       "SELECT excuse_date FROM ops_absence_excuses WHERE operator_id = $1 AND excuse_date BETWEEN $2 AND $3",
       [operator.operator_id, win.start, win.end]
@@ -170,17 +231,15 @@ export class EarningsService {
       const net = this.round2(day.ride + day.delivery);
       const jobs = day.trips + (day.delivery > 0 ? 1 : 0);
       const worked = jobs >= minJobs || day.hours >= minHours;
-      const onTarget = net >= target && target > 0;
+      const dayTarget = targetOn(date);
+      const onTarget = net >= dayTarget && dayTarget > 0;
       if (worked) workedDays += 1;
       if (onTarget) targetDays += 1;
       if (date === win.today) {
         todayWorked = todayWorked || worked;
         todayOnTarget = onTarget;
       }
-      if (net >= threshold && threshold > 0) {
-        cashBonus += Number(cfg.cash_bonus_base_ngn) +
-          Number(cfg.cash_bonus_step_ngn) * Math.floor((net - threshold) / stepSize);
-      }
+      cashBonus += this.cashBonusFor(net, threshold, cfg);
     }
     // Excused days that had no worked record still count toward attendance.
     let excusedCredit = 0;
@@ -211,23 +270,30 @@ export class EarningsService {
       .reduce((sum, k) => sum + k.amount_ngn, 0);
     const projectedPay = this.round2(basic + onTrackBonus);
 
+    // This is the RIDERS' pay plan. Drivers are on a different one that is not in
+    // the system yet (owner, 25 Dec 2026), so they get activity but no pay figures:
+    // null, never a zero that could be read as "you earned nothing".
+    const onPlan = operator.operator_class !== "driver";
+
     return {
       operator_id: operator.operator_id,
       person_id: operator.person_id,
       amoeba_id: operator.amoeba_id,
       period_ym: periodYm,
       daily_target_ngn: target,
-      cash_bonus_threshold_ngn: threshold,
-      basic_ngn: basic,
-      basic_guaranteed: true,
-      cash_taken_ngn: this.round2(cashBonus),
+      today_target_ngn: win.isCurrent ? targetOn(win.today) : null,
+      pay_plan: onPlan ? "rider" : null,
+      cash_bonus_threshold_ngn: onPlan ? threshold : null,
+      basic_ngn: onPlan ? basic : null,
+      basic_guaranteed: onPlan,
+      cash_taken_ngn: onPlan ? this.round2(cashBonus) : null,
       worked_days: workedDays,
       target_days: targetDays,
       excused_days: excusedCredit,
       days_left: win.daysLeft,
       days_in_month: win.daysInMonth,
-      kpis,
-      projected_pay_ngn: projectedPay,
+      kpis: onPlan ? kpis : [],
+      projected_pay_ngn: onPlan ? projectedPay : null,
       // "today is still counting" only applies to the live month.
       today_pending: win.isCurrent,
       computed_at: new Date().toISOString()
@@ -253,8 +319,9 @@ export class EarningsService {
     const operators = await this.ops.listOperators({ amoeba_id: amoebaId }, scope) as any[];
     const ym = periodYm || this.currentPeriod();
     const operatorsStanding = [];
+    const shared = await this.sharedInputs(ym);
     for (const operator of operators) {
-      operatorsStanding.push(await this.monthStanding(operator, ym));
+      operatorsStanding.push(await this.monthStanding(operator, ym, shared));
     }
     return { amoeba_id: amoebaId, period_ym: ym, operators: operatorsStanding };
   }
@@ -282,8 +349,13 @@ export class EarningsService {
   async recomputeMonth(periodYm = this.currentPeriod()) {
     const operators = await this.ops.listOperators({ status: "active" }, {}) as any[];
     let written = 0;
+    const shared = await this.sharedInputs(periodYm);
     for (const operator of operators) {
-      const s = await this.monthStanding(operator, periodYm);
+      const s = await this.monthStanding(operator, periodYm, shared);
+      if (!s.pay_plan) {
+        await this.db.exec("DELETE FROM ops_operator_earnings_month WHERE operator_id = $1 AND period_ym = $2", [operator.operator_id, periodYm]);
+        continue;
+      }
       await this.db.exec(
         `INSERT INTO ops_operator_earnings_month
          (operator_id, period_ym, worked_days, target_days, excused_days, cash_bonus_ngn,

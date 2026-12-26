@@ -25,7 +25,10 @@ Per rider, per calendar month:
   3. **Accident-free KPI** — not tracked yet → always shown "pending" in v1.
 - **Daily cash bonus** — paid **same day, in cash, by the supervisor**. Earned when a
   day's net ≥ threshold: `₦2,000 + ₦1,000 × floor((net − threshold) / ₦5,000)`.
-  Threshold = daily target + ₦7,000 (₦32,000 standard / ₦35,000 accommodated).
+  Threshold = ₦32,000 standard / ₦35,000 accommodated. Accommodation is the only factor
+  (owner, 24 Dec 2026): not the target, the learning ramp, an override or the vehicle.
+  **Riders only.** Drivers are on a different plan that is not in the system yet (owner, 25 Dec 2026),
+  so their Wallet shows no pay or bonus figures.
   **Because it is already in hand, it is shown as "cash already taken", never folded
   into the owed/payday figure.**
 
@@ -123,7 +126,7 @@ computed_at
 
 `basic_monthly_ngn=80000`, `kpi_portion_ngn=20000`, `target_days_required=23`,
 `cash_bonus_base_ngn=2000`, `cash_bonus_step_ngn=1000`, `cash_bonus_step_size_ngn=5000`,
-`cash_bonus_threshold_margin_ngn=7000`, `worked_min_jobs=1`, `worked_min_hours=4`.
+`cash_bonus_threshold_ngn=32000`, `cash_bonus_threshold_accommodated_ngn=35000`, `worked_min_jobs=1`, `worked_min_hours=4`.
 Daily net target (25k/28k) stays sourced from the pace profiles / per-operator override.
 
 ## 9. UI

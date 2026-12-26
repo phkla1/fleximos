@@ -55,7 +55,9 @@ test("off the revenue path (unmapped) → zero target, no false bar", () => {
   assert.equal(r.expectedPct, 100); // guard: no divide-by-zero
 });
 
-test("intraday: a past day is full, today is a partial share of the bar", () => {
+test("intraday: a past day is full, today is a partial share of the bar", (t) => {
+  // 15:00 Lagos: without a fixed clock this fails every day after the last checkpoint.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T14:00:00Z") });
   const today = "2026-12-03";
   const h = harness(today);
   const dates = ["2026-12-02", today];

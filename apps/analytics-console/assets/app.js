@@ -66,7 +66,7 @@ const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").repla
 const money = (value) => `₦${Math.round(Number(value || 0)).toLocaleString()}`;
 const percent = (value) => `${Math.round(Number(value || 0))}%`;
 // Where the unit-economics inputs (expected hours, labour cost, overhead) are set.
-const ECONOMICS_SOURCE = "Ops admin console → Targets & policy → Finance economics policy";
+const ECONOMICS_SOURCE = "Finance console → Cost figures";
 const personName = (id) => state.people.find((item) => item.person_id === id)?.display_name || id || "Unassigned";
 const amoebaName = (id) => state.amoebas.find((item) => item.amoeba_id === id)?.name || id || "Unassigned";
 const liveStatus = (status) => !["offline", "not_seen_today"].includes(status);
@@ -320,29 +320,35 @@ function comparisonText(current, baseline, label) {
   return `${change >= 0 ? "+" : ""}${change.toFixed(1)}% vs ${label}`;
 }
 
-function labourModel(netEarnings, expectedLabourHours) {
-  const operatorLabourCost = netEarnings * operatorLabourSharePct / 100;
-  const configuredLabourCost = adminLabourCost + operatorLabourCost;
+// Admin cost and overhead are per day, so a longer period carries them once per day.
+function labourModel(netEarnings, expectedLabourHours, actualPay = null) {
+  const adminCost = adminLabourCost * periodLength();
+  const operatorLabourCost = actualPay ?? netEarnings * operatorLabourSharePct / 100;
+  const configuredLabourCost = adminCost + operatorLabourCost;
   const fallbackLabourCost = expectedLabourHours * labourCostPerHour;
   const totalLabourCost = configuredLabourCost || fallbackLabourCost;
   const effectiveHourlyCost = expectedLabourHours ? totalLabourCost / expectedLabourHours : 0;
   const configured = Boolean(configuredLabourCost || labourCostPerHour);
   const mode = configuredLabourCost
-    ? `${money(adminLabourCost)} fixed admin + ${operatorLabourSharePct}% operator share`
+    ? `${money(adminLabourCost)}/day fixed admin + rider and driver pay at ${Math.round(operatorLabourSharePct)}% of Net Earnings`
     : `${money(labourCostPerHour)}/h labour floor`;
-  return { adminLabourCost, operatorLabourCost, totalLabourCost, effectiveHourlyCost, configured, mode };
+  return { adminLabourCost: adminCost, operatorLabourCost, totalLabourCost, effectiveHourlyCost, configured, mode };
 }
 
-function applyEconomicsPolicy() {
+// Costs come from the P&L, so this console and the manager's agree. Pay is
+// monthly there; here it is averaged over the days shown, to judge breakeven.
+function applyCosts() {
   const policy = state.economicsPolicies
-    .filter((item) => String(item.effective_from).slice(0, 10) <= state.operatingDate && (!item.effective_to || String(item.effective_to).slice(0, 10) >= state.operatingDate))
+    .filter((item) => String(item.effective_from).slice(0, 10) <= state.operatingDate)
     .sort((a, b) => String(b.effective_from).localeCompare(String(a.effective_from)) || String(b.created_at).localeCompare(String(a.created_at)))[0];
-  if (!policy) return;
-  if (!overrides.expectedHoursPerOperator) expectedHoursPerOperator = Number(policy.expected_hours_per_operator || 10);
-  if (!overrides.adminLabourCost) adminLabourCost = Number(policy.admin_staff_daily_cost_ngn || 0);
-  if (!overrides.operatorLabourSharePct) operatorLabourSharePct = Number(policy.operator_labour_share_pct || 0);
-  if (!overrides.dailyOverheadAssumption) dailyOverheadAssumption = Number(policy.daily_overhead_ngn || 0);
-  if (!overrides.labourCostPerHour) labourCostPerHour = 0;
+  if (policy && !overrides.expectedHoursPerOperator) expectedHoursPerOperator = Number(policy.expected_hours_per_operator || 10);
+  const costs = state.pnl?.totals || {};
+  const days = periodLength();
+  if (!overrides.adminLabourCost) adminLabourCost = Number(costs.admin_staff_ngn || 0) / days;
+  if (!overrides.dailyOverheadAssumption) dailyOverheadAssumption = Number(costs.daily_overhead_ngn || 0) / days;
+  state.actualPay = overrides.operatorLabourSharePct || overrides.labourCostPerHour || !state.pnl
+    ? null
+    : Number(costs.accrued_monthly_pay_ngn || 0) + Number(costs.daily_bonuses_ngn || 0);
 }
 
 function dailyNetEarningsSeries() {
@@ -461,23 +467,35 @@ function renderPlatformMix() {
 }
 
 function renderEconomics(totals, expectedLabourHours) {
-  const labour = labourModel(totals.netEarnings, expectedLabourHours);
+  const labour = labourModel(totals.netEarnings, expectedLabourHours, state.actualPay);
   const expectedLabourCost = labour.totalLabourCost;
   const contribution = totals.netEarnings - expectedLabourCost;
-  const breakeven = contribution - dailyOverheadAssumption;
+  const overhead = dailyOverheadAssumption * periodLength();
+  const breakeven = contribution - overhead;
+  // A cost nobody has entered counts as zero, so a verdict would be misleading.
+  const entered = {
+    daily_overhead_ngn: overrides.dailyOverheadAssumption,
+    admin_staff_daily_cost_ngn: overrides.adminLabourCost || overrides.labourCostPerHour,
+    driver_monthly_pay_ngn: overrides.operatorLabourSharePct || overrides.labourCostPerHour
+  };
+  const missingCosts = (state.pnl?.missing_costs || []).filter((item) => !entered[item.key]).map((item) => item.label.toLowerCase());
+  const costsUnread = !state.pnl && !Object.values(entered).every(Boolean);
+  const unknown = missingCosts.length > 0 || costsUnread;
   const accountBalance = state.reservedAccounts.reduce((sum, account) => sum + Number(account.current_balance_ngn ?? account.balance_ngn ?? 0), 0);
   const cashOnHand = state.transactions
     .filter((item) => ["delivered_to_ops", "reconciled", "settled", "finance_approved"].includes(item.status))
     .reduce((sum, item) => sum + Number(item.amount_ngn ?? item.amount ?? 0), 0);
-  el.economicsAssumptions.textContent = `${expectedHoursPerOperator}h/operator · ${labour.mode} · ${money(dailyOverheadAssumption)} overhead — set in ${ECONOMICS_SOURCE}`;
+  el.economicsAssumptions.textContent = `${expectedHoursPerOperator}h/operator · ${labour.mode} · ${money(dailyOverheadAssumption)}/day overhead — set in ${ECONOMICS_SOURCE}`;
   el.expectedLabourCost.textContent = money(expectedLabourCost);
   el.netContribution.textContent = money(contribution);
-  el.dailyOverheads.textContent = money(dailyOverheadAssumption);
-  el.breakevenVariance.textContent = money(breakeven);
-  el.breakevenStatus.textContent = breakeven >= 0 ? "Above breakeven" : "Below breakeven";
-  el.breakevenContext.textContent = labour.configured || dailyOverheadAssumption
-    ? `${money(totals.netEarnings)} Net Earnings less ${money(expectedLabourCost)} labour cost and ${money(dailyOverheadAssumption)} overhead — assumptions come from the active Finance economics policy, set in ${ECONOMICS_SOURCE}.`
-    : `No Finance economics policy is active for this date, so labour cost and overhead read as zero. An admin sets them in ${ECONOMICS_SOURCE}.`;
+  el.dailyOverheads.textContent = dailyOverheadAssumption ? money(overhead) : costsUnread ? "Not loaded" : "Not entered";
+  el.breakevenVariance.textContent = unknown ? "Unknown" : money(breakeven);
+  el.breakevenStatus.textContent = unknown ? "Breakeven unknown" : breakeven >= 0 ? "Above breakeven" : "Below breakeven";
+  el.breakevenContext.textContent = costsUnread
+    ? "The cost figures could not be loaded, so breakeven cannot be judged. Refresh to try again."
+    : missingCosts.length
+      ? `Not entered yet: ${missingCosts.join(", ")}. Breakeven cannot be judged without every cost. Finance enters them in ${ECONOMICS_SOURCE}.`
+      : `${money(totals.netEarnings)} Net Earnings less ${money(expectedLabourCost)} for staff, rider and driver pay and ${money(overhead)} overhead. Monthly pay is averaged over the days shown.`;
   el.cashOnHand.textContent = state.paymentsAvailable ? money(accountBalance || cashOnHand) : "Unavailable";
   el.cashOnHandNote.textContent = state.paymentsAvailable
     ? accountBalance
@@ -676,7 +694,9 @@ function render() {
   const utilisation = totalAvailableAssets ? liveAssets / totalAvailableAssets * 100 : 0;
   const expectedLabourHours = totalAvailableAssets * expectedHoursPerOperator * selectedPeriodDays;
   const hourlyEfficiency = expectedLabourHours ? totals.netEarnings / expectedLabourHours : 0;
-  const labour = labourModel(totals.netEarnings, expectedLabourHours);
+  // The team and operator views spread the same pay in proportion to earnings.
+  if (state.actualPay !== null) operatorLabourSharePct = totals.netEarnings > 0 ? state.actualPay / totals.netEarnings * 100 : 0;
+  const labour = labourModel(totals.netEarnings, expectedLabourHours, state.actualPay);
   const cashTotals = state.cashStatus.reduce((memo, row) => {
     memo.expected += Number(row.expected_cash_ngn || 0);
     memo.received += Number(row.remitted_cash_ngn || 0);
@@ -704,7 +724,7 @@ function render() {
     el.hourlyEfficiencyThreshold.textContent = `${money(delta)}/h ${aboveLabour ? "above" : "below"} ${money(labour.effectiveHourlyCost)}/h labour cost`;
   } else {
     el.hourlyEfficiencyCard.classList.add("metric-unconfigured");
-    el.hourlyEfficiencyThreshold.textContent = `No labour cost set to compare against — an admin configures it in ${ECONOMICS_SOURCE}`;
+    el.hourlyEfficiencyThreshold.textContent = `No labour cost set to compare against — finance enters it in ${ECONOMICS_SOURCE}`;
   }
   el.utilisationMetric.textContent = percent(utilisation);
   el.utilisationNote.textContent = `${liveAssets} active / ${totalAvailableAssets} available assets`;
@@ -970,7 +990,7 @@ function showAmoebaDetail(id) {
   const priorWeek = totalsFrom(performanceForOperatorIds(state.priorWeekPerformance, operatorIds));
   const utilisation = team.rows.length ? team.active / team.rows.length * 100 : 0;
   const pace = team.expected ? team.netEarnings / team.expected * 100 : 0;
-  const labour = labourModel(team.netEarnings, team.onPathCount * expectedHoursPerOperator);
+  const labour = labourModel(team.netEarnings, team.onPathCount * expectedHoursPerOperator * periodLength());
   const labourCost = labour.effectiveHourlyCost;
   const platformRows = breakdown(teamPerformance, (row) => row.platform_display_name || row.platform || "Unknown platform");
   const vehicleRows = breakdown(teamPerformance, (row) => row.platform_vehicle_type || row.vehicle_type || operatorMeta(row.operator_id).vehicle_type || "Unknown vehicle");
@@ -1025,7 +1045,7 @@ function showOperatorDetail(operatorId) {
   const lastSeven = history.slice(0, 7);
   const historicalAverage = lastSeven.length ? lastSeven.reduce((sum, item) => sum + netEarningsOf(item), 0) / lastSeven.length : 0;
   const vehicleType = row.platform_vehicle_type || row.vehicle_type || operatorMeta(operatorId).vehicle_type || "asset";
-  const labour = labourModel(row.netEarnings, expectedHoursPerOperator);
+  const labour = labourModel(row.netEarnings, expectedHoursPerOperator * periodLength());
   const heStatus = labour.effectiveHourlyCost && row.efficiency < labour.effectiveHourlyCost
     ? `${money(labour.effectiveHourlyCost - row.efficiency)}/h below labour cost`
     : labour.effectiveHourlyCost
@@ -1286,7 +1306,7 @@ async function refresh() {
   const priorWeekDate = addDays(operatingDate, -7);
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
   const emptyDelivery = { data: [], totals: { allocated_ngn: 0, contract_ngn: 0, margin_ngn: 0, delivered: 0 } };
-  const [board, dailyPerformance, priorDayPerformance, sameWeekdayPerformance, alerts, cashStatus, deliveryEarnings] = await Promise.all([
+  const [board, dailyPerformance, priorDayPerformance, sameWeekdayPerformance, alerts, cashStatus, deliveryEarnings, pnl] = await Promise.all([
     ops(`/ops/v1/team-board?${range}`),
     ops(`/ops/v1/daily-performance?${range}`),
     singleDay && priorDate ? ops(`/ops/v1/daily-performance?record_date=${priorDate}`) : Promise.resolve({ data: [] }),
@@ -1295,7 +1315,8 @@ async function refresh() {
     ops(`/ops/v1/cash/status?${range}`),
     // Delivery earnings (Speedaf and any other delivery customer) fold into Net
     // Earnings; tolerate the endpoint being unavailable so the console still loads.
-    ops(`/ops/v1/delivery-earnings?${range}`).catch(() => emptyDelivery)
+    ops(`/ops/v1/delivery-earnings?${range}`).catch(() => emptyDelivery),
+    ops(`/ops/v1/pnl?period_start=${dateFrom}&period_end=${dateTo}`).catch(() => null)
   ]);
   let paymentState = { reservedAccounts: [], transactions: [], paymentsAvailable: false };
   try {
@@ -1312,6 +1333,7 @@ async function refresh() {
     amoebas: amoebas.data,
     operators: operators.data,
     economicsPolicies: economicsPolicies.data || [],
+    pnl,
     allPerformance: allPerformance.data,
     board: board.data,
     availableDates,
@@ -1328,7 +1350,7 @@ async function refresh() {
     paymentsAvailable: paymentState.paymentsAvailable,
     operatingDate
   });
-  applyEconomicsPolicy();
+  applyCosts();
   render();
   connection("connected", "Scoped APIs connected");
   el.notice.textContent = "Analytics view uses Net Earnings, scoped amoebas and derived control signals for local Phase 4E review.";

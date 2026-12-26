@@ -881,6 +881,11 @@ function renderEarnings(standing, points) {
   if (!el.earningsCard) return;
   const pointsHtml = earningsPointsHtml(points);
   if (!standing) { el.earningsCard.innerHTML = pointsHtml; el.earningsCard.classList.toggle("has-content", Boolean(pointsHtml)); return; }
+  if (!standing.pay_plan) {
+    el.earningsCard.classList.add("has-content");
+    el.earningsCard.innerHTML = `${pointsHtml}<p class="earn-sub">Your pay and bonuses are not shown in the app yet. Ask your supervisor about your pay.</p>`;
+    return;
+  }
   const pct = (kpi) => kpi.required ? Math.min(100, Math.round(Number(kpi.count) / Number(kpi.required) * 100)) : 0;
   const unit = { daily_target: "target days", attendance: "worked days" };
   const icon = { daily_target: "◎", attendance: "✓", accident_free: "⛊" };

@@ -77,6 +77,21 @@ let closeoutDetailOpen = false;
 const lagosToday = () => new Intl.DateTimeFormat("en-CA", {
   timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit"
 }).format(new Date());
+const lagosHourNow = () => Number(new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Lagos", hour: "2-digit", hourCycle: "h23"
+}).format(new Date()));
+// The evening closeout window, as set on the server (18:00–04:00 by default).
+const closeoutWindow = () => ({
+  start: Number(state.fleetPolicy?.closeout_window_start_hour ?? 18),
+  end: Number(state.fleetPolicy?.closeout_window_end_hour ?? 4)
+});
+// After midnight, until the window shuts, the day being closed is the one that just ended.
+function closeoutDay() {
+  const { start, end } = closeoutWindow();
+  const today = lagosToday();
+  if (start <= end || lagosHourNow() >= end) return today;
+  return new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+}
 // First day of the current month in Lagos (used by the "This month" preset).
 const lagosMonthStart = () => `${lagosToday().slice(0, 7)}-01`;
 // The date n days before today (Lagos), by pure UTC date math so the browser's
@@ -1558,7 +1573,9 @@ function renderCloseout(analysis) {
               ${item.count ? `<button type="button" class="linklike" data-goto-tab="${escapeHtml(item.tab)}">Review</button>` : ""}
             </li>`).join("")}
         </ul>
-        ${existing ? existing.notes ? `<p class="subtle">Note: ${escapeHtml(existing.notes)}</p>` : "" : `
+        ${existing ? existing.notes ? `<p class="subtle">Note: ${escapeHtml(existing.notes)}</p>` : "" : state.dateTo > closeoutDay() ? `
+          <p class="subtle">${escapeHtml(state.dateTo)} has not ended yet. The day to close out now is ${escapeHtml(closeoutDay())}.</p>
+          <button type="button" data-show-closeout-day="${escapeHtml(closeoutDay())}">Go to ${escapeHtml(closeoutDay())}</button>` : `
           ${criticalTotal ? `<p class="subtle critical-note">⛔ ${criticalTotal} critical issue${criticalTotal === 1 ? "" : "s"} (escalated or high-severity) — submitting records them as exceptions in the manager's escalation view; they cannot be hidden.</p>` : ""}
           <label class="closeout-note">Supervisor note (${criticalTotal ? "required — explain the critical issues" : "optional — explain anything still open"})
             <textarea rows="2" data-closeout-note="${escapeHtml(amoebaId)}"></textarea>
@@ -2364,7 +2381,7 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
   el.dateTo.value = dateTo;
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
   const operatingDate = dateTo;
-  const [teamBoard, pacing, alerts, fuelIssues, mileageReconciliations, incidents, inspections, compliance, maintenance, vehicles, closeouts, deliveryBatches, deliveryAssignments, deliveryExceptions, deliveryCustomers, revenueSources, deliveryStops, deliverySummary, vehiclePositions, integrationStatus, attendanceCheckins, leaderboardPage, topAwards, modeDeviations, attendancePolicy, attendanceSummary, accidents, accidentConfig, sos] = await Promise.all([
+  const [teamBoard, pacing, alerts, fuelIssues, mileageReconciliations, incidents, inspections, compliance, maintenance, vehicles, closeouts, deliveryBatches, deliveryAssignments, deliveryExceptions, deliveryCustomers, revenueSources, deliveryStops, deliverySummary, vehiclePositions, integrationStatus, attendanceCheckins, leaderboardPage, topAwards, modeDeviations, attendancePolicy, attendanceSummary, accidents, accidentConfig, sos, fleetPolicy] = await Promise.all([
     ops(`/ops/v1/team-board?${range}`),
     ops(`/ops/v1/pacing?record_date=${operatingDate}`).catch(() => ({ data: [] })),
     ops(`/ops/v1/alerts?${range}`),
@@ -2393,7 +2410,8 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     ops(`/ops/v1/attendance-summary?${range}`).catch(() => null),
     ops("/ops/v1/accidents"),
     ops("/ops/v1/accidents/config"),
-    ops("/ops/v1/sos")
+    ops("/ops/v1/sos"),
+    ops("/ops/v1/fleet-policy").catch(() => null)
   ]);
   const assignedAmoebas = new Set(assigned.map((operator) => operator.amoeba_id));
   const scopedVehicles = vehicles.data.filter((vehicle) => vehicle.status === "active" && assignedAmoebas.has(vehicle.amoeba_id));
@@ -2418,6 +2436,7 @@ async function refresh(message = "Connected to Fleximotion Ops.", { allowClamp =
     incidents: incidents.data.filter((incident) => assignedIds.has(incident.operator_id)),
     accidents: accidents.data.filter((accident) => assignedIds.has(accident.operator_id)),
     accidentConfig,
+    fleetPolicy,
     sos: sos.data.filter((item) => assignedIds.has(item.operator_id)),
     inspections: inspections.data.filter((inspection) => scopedVehicleIds.has(inspection.vehicle_id)),
     compliance: {
@@ -2956,14 +2975,23 @@ document.addEventListener("click", async (event) => {
     } catch (error) { showError(error); }
     return;
   }
+  const showCloseoutDay = event.target.closest("[data-show-closeout-day]");
+  if (showCloseoutDay) {
+    el.dateFrom.value = showCloseoutDay.dataset.showCloseoutDay;
+    el.dateTo.value = showCloseoutDay.dataset.showCloseoutDay;
+    await refresh(undefined, { rangeBanner: true }).catch(showError);
+    return;
+  }
   const closeoutButton = event.target.closest("[data-submit-closeout]");
   if (closeoutButton) {
     const amoebaId = closeoutButton.dataset.submitCloseout;
     closeoutMessage(amoebaId, "");
-    // End-of-day closeout only opens in the evening window (18:00–04:00 Lagos).
-    const lagosHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
-    if (!(lagosHour >= 18 || lagosHour < 4)) {
-      closeoutMessage(amoebaId, "Closeout opens at 6:00pm and closes at 4:00am (Lagos). Come back this evening.");
+    // End-of-day closeout only opens in the evening window.
+    const { start, end } = closeoutWindow();
+    const hour = lagosHourNow();
+    if (!(start <= end ? hour >= start && hour < end : hour >= start || hour < end)) {
+      const clock = (h) => `${String(h).padStart(2, "0")}:00`;
+      closeoutMessage(amoebaId, `Closeout opens at ${clock(start)} and closes at ${clock(end)} (Lagos). Come back this evening.`);
       return;
     }
     const note = document.querySelector(`[data-closeout-note="${amoebaId}"]`)?.value.trim() || null;

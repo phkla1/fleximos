@@ -44,7 +44,7 @@ test.describe("role consoles", () => {
     await expect(page.locator("#notice")).toContainText("Manager view is limited");
 
     await expect(page.getByRole("heading", { name: "Profit & loss" })).toBeVisible();
-    await expect(page.locator("#pnlTotals article")).toHaveCount(10);
+    await expect(page.locator("#pnlTotals article")).toHaveCount(15);
     await expect(page.locator("#pnlTotals")).toContainText("Incidents");
     await expect(page.locator("#pnlTotals")).toContainText("Fuel overspends");
     await expect(page.locator("#pnlList .summary-card")).not.toHaveCount(0);
@@ -136,6 +136,113 @@ test.describe("role consoles", () => {
     await page.locator("#operatorAccountList").getByRole("button", { name: "View operators" }).first().click();
     await expect(page.locator("#operatorDialogList .data-row")).not.toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Monnify service readiness" })).toBeVisible();
+  });
+
+  test("a finance banner stays up until every cost figure is entered", async ({ page }) => {
+    // Both browser projects share one database, so the figures are stubbed.
+    const labels = { daily_overhead_ngn: "Daily overhead", admin_staff_daily_cost_ngn: "Admin staff daily cost", driver_monthly_pay_ngn: "Driver monthly pay" };
+    const entered = {};
+    const expenses = [];
+    const saved = [];
+    let fail = false;
+    const down = (route) => route.fulfill({ status: 500, json: { message: "down" } });
+    await page.route("**/ops/v1/cost-figures", (route) => {
+      if (fail) return down(route);
+      const missing = Object.keys(labels).filter((key) => !entered[key])
+        .map((key) => ({ key, label: labels[key], first_missing_date: "2026-10-31", missing_days: 57, total_days: 57 }));
+      return route.fulfill({ json: { since: "2026-10-31", missing, suggested_from: missing.length ? "2026-10-31" : "2026-12-26", current: entered } });
+    });
+    await page.route("**/ops/v1/economics-policies", (route) => {
+      saved.push(route.request().postDataJSON());
+      Object.assign(entered, saved.at(-1));
+      return route.fulfill({ status: 201, json: {} });
+    });
+    await page.route(/\/ops\/v1\/expenses/, (route) => {
+      if (fail) return down(route);
+      if (route.request().method() !== "POST") return route.fulfill({ json: { data: expenses, next_cursor: null } });
+      expenses.unshift(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: {} });
+    });
+    const banner = page.locator("#costBanner");
+    const title = page.locator("#costGapsTitle");
+
+    await page.goto(`/apps/finance-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}`);
+    await expect(banner).toContainText("daily overhead, admin staff daily cost and driver monthly pay not entered");
+    await expect(banner).toContainText("31 October 2026");
+    await expect(title).toHaveText("5 cost figures not entered");
+
+    // What is known can be saved on its own; a blank is not sent as zero.
+    await banner.getByRole("button", { name: "Enter figures" }).click();
+    const form = page.locator("#dailyCostForm");
+    await expect(form.locator('[name="effective_from"]')).toHaveValue("2026-10-31");
+    await form.locator('[name="daily_overhead_ngn"]').fill("2000");
+    await form.locator('[name="admin_staff_daily_cost_ngn"]').fill("1000");
+    await form.getByRole("button", { name: "Save figures" }).click();
+    await expect(banner).toContainText("Profit is overstated: driver monthly pay not entered");
+    await expect(page.locator("#notice")).toContainText("Profit is recalculated from 31 October 2026");
+    expect(saved[0]).toEqual({ policy_name: "Daily costs", daily_overhead_ngn: 2000, admin_staff_daily_cost_ngn: 1000, effective_from: "2026-10-31" });
+
+    await form.locator('[name="driver_monthly_pay_ngn"]').fill("90000");
+    await form.getByRole("button", { name: "Save figures" }).click();
+    await expect(banner).toBeHidden();
+    await expect(title).toHaveText("2 cost figures not entered");
+
+    await page.getByText("Record an expense", { exact: true }).click();
+    const expense = page.locator("#expenseForm");
+    const record = async (category, amount) => {
+      await expense.locator('[name="category"]').selectOption(category);
+      await expense.locator('[name="amount_ngn"]').fill(amount);
+      await expense.getByRole("button", { name: "Save expense" }).click();
+    };
+    await record("fuel", "5000");
+    await expect(title).toHaveText("1 cost figure not entered");
+    await record("maintenance", "9000");
+    await expect(title).toHaveText("All key cost figures have been entered");
+    expect(expenses[0]).toMatchObject({ category: "maintenance", amount_ngn: 9000, allocation: "central", amoeba_id: null });
+    await expect(page.locator("#expenseList .data-row")).toHaveCount(2);
+
+    // A failed read is reported as such, never as a missing figure.
+    fail = true;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(title).toHaveText("Some cost figures could not be checked");
+  });
+
+  test("manager P&L shows pay and overhead, and says when it is incomplete", async ({ page }) => {
+    await page.goto(`/apps/manager-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}`);
+    const totals = page.locator("#pnlTotals");
+    await expect(totals).toContainText("Daily overhead");
+    await page.route("**/ops/v1/pnl?*", async (route) => {
+      const body = await (await route.fetch()).json();
+      // One day does not carry a month of pay, and the page says so.
+      body.monthly_pay = { included_months: [], left_out_months: ["2026-11"], unfinished_month: null };
+      body.missing_costs = [{ key: "driver_monthly_pay_ngn", label: "Driver monthly pay" }];
+      body.totals.driver_pay_ngn = 0;
+      await route.fulfill({ json: body });
+    });
+    await page.reload();
+    await expect(page.locator("#pnlCompleteness")).toContainText("Not entered for some or all of this period: driver monthly pay");
+    await expect(page.locator("#pnlCompleteness")).toContainText("Monthly pay for November 2026 is not included");
+    await expect(totals.locator("article", { hasText: "Rider pay" })).toContainText("Not included");
+    await expect(totals.locator("article", { hasText: "Driver pay" })).toContainText("Not entered");
+  });
+
+  test("analytics charges daily costs for every day and gives no breakeven verdict without them", async ({ page }) => {
+    let missing = [{ key: "daily_overhead_ngn", label: "Daily overhead" }, { key: "driver_monthly_pay_ngn", label: "Driver monthly pay" }];
+    await page.route("**/ops/v1/pnl?*", (route) => route.fulfill({ json: { missing_costs: missing, totals: { admin_staff_ngn: 1000, daily_overhead_ngn: missing.length ? 0 : 5000, accrued_monthly_pay_ngn: 3000, daily_bonuses_ngn: 2000 } } }));
+    const base = `/apps/analytics-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}`;
+    await page.goto(base);
+    await expect(page.locator("#breakevenStatus")).toHaveText("Breakeven unknown");
+    await expect(page.locator("#breakevenContext")).toContainText("daily overhead, driver monthly pay");
+
+    missing = [];
+    await page.reload();
+    await expect(page.locator("#breakevenStatus")).toHaveText(/Above|Below/);
+    await expect(page.locator("#expectedLabourCost")).toHaveText("₦6,000");
+    await expect(page.locator("#dailyOverheads")).toHaveText("₦5,000");
+
+    await page.goto(`${base}&adminLabourCost=1000&dailyOverheads=50000`);
+    await page.locator("[data-period-mode='week']").click();
+    await expect(page.locator("#dailyOverheads")).toHaveText("₦350,000");
   });
 
   test("finance console imports the real Uber Payment Transactions CSV", async ({ page }) => {

@@ -14,6 +14,9 @@ const state = {
   periodCloses: [],
   deliveryCustomers: [],
   allocatedPrices: [],
+  costFigures: null,
+  expenses: null,
+  fuelIssues: null,
   editingCustomerId: null,
   actorProfile: null,
   paymentsHealth: null,
@@ -33,6 +36,7 @@ const ids = [
   "adjustmentDialogSummary", "adjustmentOperatorId", "adjustmentType", "adjustmentAmount",
   "adjustmentReason", "adjustmentEvidence", "adjustmentNotes",
   "deliveryCustomerList", "deliveryCustomerForm", "deliveryCustomerPanel",
+  "costBanner", "costBannerTitle", "costBannerText", "costBannerButton", "dailyCostPanel", "costGapsTitle", "costGapsContext", "costGapsList", "costEntry", "dailyCostForm", "expenseForm", "expenseAmoeba", "expenseList",
   "allocatedPriceList", "allocatedPriceForm", "pricingViewOnly", "pricingAccessNote"
 ];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -228,6 +232,7 @@ function render() {
   syncPaymentRecordForm();
   renderEarnings();
   renderPricing();
+  renderCostGaps();
   const activeOperators = state.operators.filter((operator) => operator.operator_status === "active");
   const netEarnings = state.performance.reduce((totals, record) => {
     const type = record.platform_vehicle_type || record.vehicle_type;
@@ -483,14 +488,20 @@ async function refresh({ keepRange = false } = {}) {
   el.dateTo.value = dateTo;
   const range = `date_from=${dateFrom}&date_to=${dateTo}`;
   const operatingDate = dateTo;
-  const [performance, mileage, cashStatus, cashAdjustments, closeouts, deliveryCustomers, allocatedPrices] = await Promise.all([
+  // Cost figures are judged by the month: rent or fuel is not entered every day.
+  const costMonth = `${operatingDate.slice(0, 8)}01`;
+  const [performance, mileage, cashStatus, cashAdjustments, closeouts, deliveryCustomers, allocatedPrices, costFigures, expenses, fuelIssues] = await Promise.all([
     ops(`/ops/v1/daily-performance?${range}`),
     ops(`/ops/v1/mileage-reconciliations?${range}`),
     ops(`/ops/v1/cash/status?${range}`),
     ops(`/ops/v1/cash/adjustments?${range}`),
     ops(`/ops/v1/daily-closeouts?${range}`),
     ops("/ops/v1/delivery-customers").catch(() => ({ data: [] })),
-    ops("/ops/v1/delivery-allocated-prices").catch(() => ({ data: [] }))
+    ops("/ops/v1/delivery-allocated-prices").catch(() => ({ data: [] })),
+    // null = could not be read, which must never look like "not entered".
+    ops("/ops/v1/cost-figures").catch(() => null),
+    ops(`/ops/v1/expenses?period_start=${costMonth}&period_end=${operatingDate}`).catch(() => ({ data: null })),
+    ops(`/ops/v1/fuel-issues?date_from=${costMonth}&date_to=${operatingDate}`).catch(() => ({ data: null }))
   ]);
   let paymentsState = {
     paymentsHealth: null,
@@ -534,6 +545,9 @@ async function refresh({ keepRange = false } = {}) {
     closeouts: closeouts.data,
     deliveryCustomers: deliveryCustomers.data || [],
     allocatedPrices: allocatedPrices.data || [],
+    costFigures,
+    expenses: expenses.data,
+    fuelIssues: fuelIssues.data,
     actorProfile,
     operatingDate,
     dateFrom,
@@ -1076,6 +1090,125 @@ function allocatedStatus(price, sameScope) {
   const latest = started[started.length - 1];
   return from === latest ? "current" : "superseded";
 }
+
+const longDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" });
+
+// Flags every cost figure nobody has entered yet, so a missing cost is never
+// read as a cost of zero. The server checks every day since work began.
+function renderCostGaps() {
+  const month = new Date(`${state.operatingDate}T00:00:00`).toLocaleDateString("en-NG", { month: "long", year: "numeric" });
+  const canEnter = canFinanceMutate();
+  const missingFigures = state.costFigures?.missing || [];
+  const figureItem = (label, key) => {
+    const gap = missingFigures.find((item) => item.key === key);
+    return {
+      label, unread: !state.costFigures, missing: Boolean(gap),
+      detail: gap ? `Not entered for ${gap.missing_days === gap.total_days ? "any day" : `${gap.missing_days} days`} since ${longDate(gap.first_missing_date)}` : "",
+      where: canEnter ? "Enter it below" : "Finance, an owner or an admin enters it here"
+    };
+  };
+  const fuelExpenses = state.expenses?.filter((item) => item.category === "fuel");
+  const runningExpenses = state.expenses?.filter((item) => item.category !== "fuel");
+  // The figures profit cannot do without stay in a banner until they are entered.
+  el.costBanner.hidden = !missingFigures.length;
+  if (missingFigures.length) {
+    const names = missingFigures.map((item) => item.label.toLowerCase());
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    el.costBannerTitle.textContent = `Profit is overstated: ${list} not entered`;
+    el.costBannerText.textContent = `Missing since ${longDate(state.costFigures.suggested_from)}. Once entered, past profit is recalculated automatically.`;
+    el.costBannerButton.hidden = !canEnter;
+  }
+  const items = [
+    figureItem("Daily overhead", "daily_overhead_ngn"),
+    figureItem("Admin staff daily cost", "admin_staff_daily_cost_ngn"),
+    figureItem("Driver monthly pay", "driver_monthly_pay_ngn"),
+    {
+      label: "Running expenses", unread: state.expenses === null, missing: !runningExpenses?.length,
+      detail: `None entered for ${month}`, where: canEnter ? "Enter it below, under record an expense" : "Finance, a manager, an owner or an admin enters it"
+    },
+    {
+      label: "Fuel", unread: state.expenses === null, missing: !fuelExpenses?.length,
+      detail: `None entered for ${month}${state.fuelIssues?.length ? ". Fuel logged by supervisors is not in the P&L yet" : ""}`,
+      where: canEnter ? "Enter it below, under record an expense" : "Finance, a manager, an owner or an admin enters it"
+    }
+  ];
+  const gaps = items.filter((item) => item.unread || item.missing);
+  const missing = gaps.filter((item) => !item.unread);
+  el.costGapsTitle.textContent = missing.length
+    ? `${missing.length} cost ${missing.length === 1 ? "figure" : "figures"} not entered`
+    : gaps.length ? "Some cost figures could not be checked" : "All key cost figures have been entered";
+  el.costGapsContext.textContent = gaps.length
+    ? "Profit and breakeven figures are incomplete until these are entered."
+    : "Overhead, admin staff cost and driver pay are entered for every day, and this month has fuel and running expenses.";
+  el.costGapsList.innerHTML = gaps.map((item) => `
+    <article class="data-row alert ${item.unread ? "" : "critical"}">
+      <div><strong>${item.label}</strong><small>${item.unread ? "Could not be checked. Refresh to try again" : escapeHtml(item.detail)}</small></div>
+      <div><small>${item.unread ? "" : item.where}</small></div>
+    </article>`).join("");
+  el.costEntry.hidden = !canEnter;
+  if (!el.expenseAmoeba.options.length && state.costFigures) fillCostForms();
+  el.expenseList.innerHTML = state.expenses === null
+    ? '<div class="empty">Expenses could not be loaded.</div>'
+    : state.expenses.map((item) => `
+    <article class="data-row">
+      <div><strong>${escapeHtml(item.category)}</strong><small>${escapeHtml(item.description || "No description")}</small></div>
+      <div><strong>${item.amoeba_id ? escapeHtml(amoebaName(item.amoeba_id)) : "Whole company"}</strong><small>${escapeHtml(String(item.expense_date).slice(0, 10))}</small></div>
+      <div><strong>${money(item.amount_ngn)}</strong></div>
+    </article>`).join("") || `<div class="empty">None entered for ${month}.</div>`;
+}
+
+// Start both forms from what is already in force. Runs on first load and after
+// a save, never on a plain refresh, so it cannot wipe half-typed figures.
+const costFields = ["daily_overhead_ngn", "admin_staff_daily_cost_ngn", "driver_monthly_pay_ngn"];
+function fillCostForms() {
+  const daily = el.dailyCostForm.elements;
+  const current = state.costFigures?.current || {};
+  for (const field of costFields) daily[field].value = current[field] || "";
+  // Start where the first gap is, so nothing before it is left out.
+  daily.effective_from.value = state.costFigures?.suggested_from || today;
+  el.expenseForm.reset();
+  el.expenseForm.elements.expense_date.value = today;
+  el.expenseAmoeba.innerHTML = '<option value="">Whole company (shared by headcount)</option>'
+    + state.amoebas.map((item) => `<option value="${escapeHtml(item.amoeba_id)}">${escapeHtml(item.name)}</option>`).join("");
+}
+
+async function saveCost(path, prefix, body, message) {
+  try {
+    await request(opsBase, path, { method: "POST", idempotencyKey: idem(prefix), body });
+    await refresh({ keepRange: true });
+    fillCostForms();
+    el.notice.textContent = message;
+    el.notice.classList.remove("error");
+  } catch (error) { showError(error); }
+}
+
+el.dailyCostForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(el.dailyCostForm));
+  // A blank figure is left out, so it stays "not entered" instead of becoming ₦0.
+  const figures = Object.fromEntries(costFields.filter((field) => values[field]).map((field) => [field, Number(values[field])]));
+  if (!Object.keys(figures).length) return showError(new Error("Enter at least one figure."));
+  saveCost("/ops/v1/economics-policies", "daily-costs", {
+    policy_name: "Daily costs", ...figures, effective_from: values.effective_from
+  }, `Saved. Profit is recalculated from ${longDate(values.effective_from)}.`);
+});
+
+el.costBannerButton.addEventListener("click", () => {
+  el.dailyCostPanel.open = true;
+  el.dailyCostPanel.scrollIntoView({ block: "center" });
+  el.dailyCostForm.elements.daily_overhead_ngn.focus({ preventScroll: true });
+});
+
+el.expenseForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(el.expenseForm));
+  saveCost("/ops/v1/expenses", "expense", {
+    ...values,
+    amoeba_id: values.amoeba_id || null,
+    allocation: values.amoeba_id ? "direct" : "central",
+    amount_ngn: Number(values.amount_ngn)
+  }, "Expense saved.");
+});
 
 function renderPricing() {
   if (!el.deliveryCustomerList) return;

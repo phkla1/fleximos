@@ -147,3 +147,21 @@ test("resolving a quarantined driver maps them and replays the retained revenue"
   const row = (perf.body.data || []).find((r) => r.operator_id === operatorId && Number(r.net_earnings_ngn) >= 50000);
   assert.ok(row, "the replayed record should be attributed to the operator");
 });
+
+test("mapping to an operator who already holds another driver id is refused, not reported as done", async () => {
+  const registrations = (await admin("/ops/v1/platform-registrations")).body.data;
+  const held = registrations.find((r) => r.platform_operator_id);
+  assert.ok(held, "need an operator already linked to a driver id");
+  const uuid = `unmapped-conflict-${randomUUID().slice(0, 8)}`;
+  await admin("/ops/v1/ingestion-runs", {
+    method: "POST", headers: { "Idempotency-Key": randomUUID() },
+    body: JSON.stringify({ platform_account_id: held.platform_account_id, record_date: "2026-11-04", source: "live", records: [{ platform_operator_id: uuid, driver_name: "Second Id", net_earnings_ngn: 40000 }] })
+  });
+  const res = await admin("/ops/v1/unmatched-drivers/resolve", {
+    method: "POST", headers: { "Idempotency-Key": randomUUID() },
+    body: JSON.stringify({ platform_account_id: held.platform_account_id, platform_operator_id: uuid, operator_id: held.operator_id })
+  });
+  assert.equal(res.response.status, 409);
+  assert.ok(res.body.message.includes(held.platform_operator_id), "names the driver id already linked");
+  assert.ok((await admin("/ops/v1/unmatched-drivers")).body.data.some((r) => r.platform_operator_id === uuid), "revenue stays in the queue");
+});

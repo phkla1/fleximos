@@ -59,16 +59,17 @@ const call = (base, bearer) => async (url, method = "GET", payload) => {
 const admin = call(baseUrl, token);
 const foundation = call(foundationBaseUrl, token);
 
-async function createUser(displayName, phone, role, amoebaId) {
+async function createUser(displayName, phone, role, amoebaId, operatorClass = "rider") {
   const created = await foundation("/identity/v1/people", "POST", {
     display_name: displayName, legal_name: displayName, phone,
-    nin: `778${phone.slice(-8)}`, residential_address: "1 Test Street, Lagos"
+    nin: `778${phone.slice(-8)}`, residential_address: "1 Test Street, Lagos",
+    ...(operatorClass === "driver" ? { drivers_licence_no: "LAG12345AA1" } : {})
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const person = created.body;
   const user = await foundation("/identity/v1/users", "POST", {
     person_id: person.person_id, roles: [role], status: "active",
-    ...(role === "operator" ? { operator_class: "rider" } : {})
+    ...(role === "operator" ? { operator_class: operatorClass } : {})
   });
   assert.equal(user.status, 201, JSON.stringify(user.body));
   if (amoebaId) {
@@ -141,6 +142,8 @@ test("fault moves the KPI only once decided, and an overrule moves it back", asy
   const before = await accidentKpi();
   assert.equal(before.state, "on_track");
   assert.equal(before.undecided_count, 1);
+  // This rider has no vehicle registered: the target falls back to the rider rate, never ₦0.
+  assert.ok((await people.rider.api("/ops/v1/earnings/me")).body.daily_target_ngn > 0);
   // Today is still winnable until it has been counted.
   const [year, month, day] = today.split("-").map(Number);
   const attendance = (await people.rider.api("/ops/v1/earnings/me")).body.kpis.find((item) => item.key === "attendance");
@@ -245,4 +248,29 @@ test("SOS files no record, says honestly who was reached, and can be answered on
   const mine = (await people.rider.api("/ops/v1/sos")).body.data.find((item) => item.sos_id === sos.body.sos_id);
   assert.ok(mine.acknowledged_at);
   assert.equal(mine.acknowledged_by_person_id, people.supervisor.person_id);
+});
+
+test("a supervisor can only close out their own amoeba, and never a day still to come", async () => {
+  const closeout = (api, record_date) => api("/ops/v1/daily-closeouts", "POST", { record_date, amoeba_id: "amoeba_mainland" });
+  assert.equal((await closeout(people.outsider.api, today)).status, 403);
+  // 400 at any hour: outside the window it is not open, inside it the day has not ended.
+  assert.equal((await closeout(people.supervisor.api, "2099-01-01")).status, 400);
+  const saved = await admin("/ops/v1/daily-closeouts?record_date=2099-01-01");
+  assert.equal(saved.body.data.length, 0);
+});
+
+test("a driver gets no rider pay or bonus figures", async () => {
+  const driver = await createUser("Test Driver", "+2347000000306", "operator", undefined, "driver");
+  const created = await admin("/ops/v1/operators", "POST", {
+    person_id: driver.person_id, operator_status: "active", amoeba_id: "amoeba_mainland", site_id: "site_mainland_1"
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { status, body } = await driver.api("/ops/v1/earnings/me");
+  assert.equal(status, 200);
+  assert.equal(body.pay_plan, null);
+  assert.equal(body.cash_taken_ngn, null);
+  assert.equal(body.projected_pay_ngn, null);
+  assert.deepEqual(body.kpis, []);
+  // The nightly calculation must cope with someone who has no pay plan.
+  assert.equal((await admin("/ops/v1/earnings/recompute", "POST", {})).status, 200);
 });

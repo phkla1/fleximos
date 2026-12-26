@@ -451,6 +451,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         created_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL
       );
+      -- What one driver is paid a month. 0 = not entered yet, as for the daily figures.
+      ALTER TABLE ops_economics_policies ADD COLUMN IF NOT EXISTS driver_monthly_pay_ngn NUMERIC(12, 2) NOT NULL DEFAULT 0;
 
       CREATE TABLE IF NOT EXISTS ops_fuel_issues (
         fuel_issue_id TEXT PRIMARY KEY,
@@ -1443,8 +1445,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
       -- Operator earnings & wallet (Operator-Earnings-Wallet-Spec.md). Editable
       -- comp constants; the daily net target itself stays on the operator row /
-      -- pace profile, not here. Threshold for the daily cash bonus is derived as
-      -- (that day's target + cash_bonus_threshold_margin_ngn) → ₦32k / ₦35k.
+      -- pace profile, not here. The daily cash bonus starts at a fixed threshold
+      -- that depends only on accommodation: ₦32k standard / ₦35k accommodated.
+      -- cash_bonus_threshold_margin_ngn (target + ₦7k) is retired and unused.
       CREATE TABLE IF NOT EXISTS ops_earnings_config (
         singleton BOOLEAN PRIMARY KEY DEFAULT TRUE,
         basic_monthly_ngn NUMERIC(12, 2) NOT NULL DEFAULT 80000,
@@ -1459,6 +1462,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         updated_by_person_id TEXT,
         updated_at TIMESTAMPTZ NOT NULL
       );
+      ALTER TABLE ops_earnings_config
+        ADD COLUMN IF NOT EXISTS cash_bonus_threshold_ngn NUMERIC(12, 2) NOT NULL DEFAULT 32000,
+        ADD COLUMN IF NOT EXISTS cash_bonus_threshold_accommodated_ngn NUMERIC(12, 2) NOT NULL DEFAULT 35000;
 
       -- A supervisor-verified absence: a no-activity day excused with a reason
       -- (approved_leave / medical / bereavement …). Credited as a worked day

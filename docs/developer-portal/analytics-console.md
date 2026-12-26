@@ -37,7 +37,8 @@ Ops:
 - `GET /ops/v1/daily-performance?record_date=YYYY-MM-DD`
 - `GET /ops/v1/alerts`
 - `GET /ops/v1/cash/status?record_date=YYYY-MM-DD`
-- `GET /ops/v1/economics-policies`
+- `GET /ops/v1/economics-policies` (expected hours)
+- `GET /ops/v1/pnl` (pay, staff cost, overhead and any figure not entered)
 
 Payments:
 
@@ -53,9 +54,9 @@ The dashboard can still render when Payments is unavailable. Cash-on-hand and re
 - **Utilisation:** `active assets / total available assets`.
 - **Expected labour hours:** `available asset count * expected_hours_per_operator * selected_period_days`.
 - **Hourly efficiency:** `Net Earnings / Expected labour hours`.
-- **Operator labour cost:** `Net Earnings * operator_labour_share_pct / 100`.
-- **Total labour cost:** `admin_staff_daily_cost_ngn + operator labour cost`, or fallback `expected labour hours * labourCostPerHour` for local URL testing.
-- **Breakeven surplus/shortfall:** `Net Earnings - total labour cost - daily_overhead_ngn`.
+- **Rider and driver pay:** `accrued_monthly_pay_ngn + daily_bonuses_ngn` from the P&L, so monthly pay is averaged over the days shown.
+- **Total labour cost:** `admin_staff_ngn + rider and driver pay`, or fallback `expected labour hours * labourCostPerHour` for local URL testing.
+- **Breakeven surplus/shortfall:** `Net Earnings - total labour cost - daily_overhead_ngn`. Shown as "Breakeven unknown" while a cost figure is missing.
 - **Cash variance:** `Monnify received + Finance adjustments - platform expected cash`.
 
 ## Period Handling

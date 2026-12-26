@@ -14,6 +14,7 @@ import { AccidentsController } from "./accidents.controller.js";
 import { AccidentsService } from "./accidents.service.js";
 import { EarningsController } from "./earnings.controller.js";
 import { EarningsService } from "./earnings.service.js";
+import { CostFiguresService } from "./cost-figures.service.js";
 import { FlexiPointsController } from "./flexi-points.controller.js";
 import { FlexiPointsService } from "./flexi-points.service.js";
 import { JobRunnerService } from "./job-runner.service.js";
@@ -50,6 +51,7 @@ import { TrainingService } from "./training.service.js";
     DocumentStoreService,
     AccidentsService,
     EarningsService,
+    CostFiguresService,
     FlexiPointsService,
     DeliveriesService,
     DeliveriesImportService,

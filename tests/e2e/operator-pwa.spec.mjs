@@ -165,3 +165,15 @@ test.describe("Operator PWA cockpit", () => {
     expect(overflow).toBe(false);
   });
 });
+
+test.describe("driver pay", () => {
+  // The app's service worker would answer before the stub does.
+  test.use({ serviceWorkers: "block" });
+
+  test("a driver sees no rider pay or bonus figures", async ({ page }) => {
+    await page.route("**/ops/v1/earnings/me*", (route) => route.fulfill({ json: { pay_plan: null, kpis: [], projected_pay_ngn: null, cash_taken_ngn: null } }));
+    await signIn(page);
+    await expect(page.locator("#earningsCard")).toContainText("Your pay and bonuses are not shown in the app yet");
+    await expect(page.locator("#earningsCard")).not.toContainText("₦");
+  });
+});

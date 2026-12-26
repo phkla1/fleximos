@@ -14,7 +14,7 @@ const ids = [
   "grossPnl", "pnlContext", "escalationCount", "escalationContext", "notice", "updatedLabel", "teamPortfolio",
   "escalationSummary", "escalationList", "incidentList", "fleetFollowups",
   "sosList", "accidentList", "overruleDialog", "overruleForm", "overruleContext", "overruleNotice",
-  "pnlRangeLabel", "pnlTotals", "pnlList", "fuelOverspendList", "expenseForm", "expenseList",
+  "pnlRangeLabel", "pnlTotals", "pnlCompleteness", "pnlList", "fuelOverspendList", "expenseForm", "expenseList",
   "leaderboardList", "leaderboardIntro", "dataQualityPanel", "reportList", "actionDialog", "dialogTitle", "dialogContext", "dialogNotes",
   "fleetMap", "fleetMapStatus", "fleetNoFeed", "controlActionList",
   "hospitalToggle", "hospitalTypeFilter", "hospitalMapStatus",
@@ -518,7 +518,19 @@ function renderPnl() {
   const overspends = fuelOverspends();
   const overspendCount = overspends.length;
   el.grossPnl.textContent = money(pnl.totals.gross_pnl_ngn);
-  el.pnlContext.textContent = `${pnl.period_start} → ${pnl.period_end}`;
+  const missingCosts = pnl.missing_costs || [];
+  const leftOut = pnl.monthly_pay?.left_out_months || [];
+  const incomplete = missingCosts.length > 0 || leftOut.length > 0;
+  const monthName = (ym) => new Date(`${ym}-01T00:00:00`).toLocaleDateString("en-NG", { month: "long", year: "numeric" });
+  el.pnlContext.textContent = `${pnl.period_start} → ${pnl.period_end}${incomplete ? " · incomplete" : ""}`;
+  el.pnlCompleteness.innerHTML = [
+    missingCosts.length ? `Not entered for some or all of this period: ${missingCosts.map((item) => escapeHtml(item.label.toLowerCase())).join(", ")}. Profit is overstated until finance enters ${missingCosts.length === 1 ? "it" : "them"} in the <a href="../finance-console/#costs">Finance console</a>.` : "",
+    leftOut.length ? `Monthly pay for ${leftOut.map(monthName).join(", ")} is not included, because pay is charged by whole month. Choose the full month to see profit after pay.` : "",
+    pnl.monthly_pay?.unfinished_month ? `${monthName(pnl.monthly_pay.unfinished_month)} is not finished: it carries the full month's expected pay against income so far.` : ""
+  ].filter(Boolean).map((text) => `<p class="notice ${incomplete ? "error" : ""}">${text}</p>`).join("");
+  const missing = (key) => missingCosts.some((item) => item.key === key);
+  const cost = (value, key) => missing(key) && !Number(value) ? "Not entered" : money(value);
+  const monthlyPay = (value) => pnl.monthly_pay?.included_months.length ? money(value) : "Not included";
   el.grossPnl.parentElement.classList.toggle("metric-risk", Number(pnl.totals.gross_pnl_ngn) < 0);
   el.grossPnl.parentElement.classList.toggle("metric-good", Number(pnl.totals.gross_pnl_ngn) >= 0);
 
@@ -527,7 +539,12 @@ function renderPnl() {
     ["Direct expenses", money(pnl.totals.direct_expenses_ngn), ""],
     ["Maintenance", money(pnl.totals.maintenance_costs_ngn), ""],
     ["Incidents", money(pnl.totals.incident_costs_ngn || 0), ""],
-    ["Central costs", money(pnl.central_expenses_ngn), ""],
+    ["Rider pay", monthlyPay(pnl.totals.rider_pay_ngn), ""],
+    ["Driver pay", missing("driver_monthly_pay_ngn") ? cost(pnl.totals.driver_pay_ngn, "driver_monthly_pay_ngn") : monthlyPay(pnl.totals.driver_pay_ngn), missing("driver_monthly_pay_ngn") ? "metric-risk" : ""],
+    ["Daily rider bonuses", money(pnl.totals.daily_bonuses_ngn), ""],
+    ["Daily overhead", cost(pnl.totals.daily_overhead_ngn, "daily_overhead_ngn"), missing("daily_overhead_ngn") ? "metric-risk" : ""],
+    ["Admin staff", cost(pnl.totals.admin_staff_ngn, "admin_staff_daily_cost_ngn"), missing("admin_staff_daily_cost_ngn") ? "metric-risk" : ""],
+    ["Other central costs", money(pnl.central_expenses_ngn), ""],
     ["Delivery revenue", money(pnl.totals.delivery_contract_revenue_ngn || 0), ""],
     ["Delivery margin", money(pnl.totals.delivery_margin_ngn || 0), Number(pnl.totals.delivery_margin_ngn) > 0 ? "metric-good" : ""],
     ["Fuel / charge (mileage-estimated)", state.fleetFuel?.cost
@@ -537,15 +554,18 @@ function renderPnl() {
     ["Hourly P&L", pnl.totals.hourly_pnl_ngn === null ? "—" : `${money(pnl.totals.hourly_pnl_ngn)}/h`, Number(pnl.totals.hourly_pnl_ngn) < 0 ? "metric-risk" : "metric-good"]
   ].map(([name, value, cls]) => `<article class="${cls}"><span>${name}</span><strong>${value}</strong></article>`).join("");
 
-  el.pnlList.innerHTML = pnl.amoebas.length ? pnl.amoebas.map((row) => {
+  // People without an amoeba get a card only when something is charged or earned.
+  const shownAmoebas = pnl.amoebas.filter((row) => row.amoeba_id || row.active_operators || Number(row.net_earnings_ngn) || Number(row.gross_pnl_ngn));
+  el.pnlList.innerHTML = shownAmoebas.length ? shownAmoebas.map((row) => {
     const negative = Number(row.gross_pnl_ngn) < 0;
     return `<article class="summary-card ${negative ? "critical" : "strong"}">
       <div class="card-heading"><div><strong>${escapeHtml(amoebaName(row.amoeba_id))}</strong><small>${row.operators_with_activity}/${row.active_operators} operators active · ${row.trips_completed} trips</small></div>
-      <span class="pill ${negative ? "pending" : ""}">${negative ? "Loss-making" : "Profitable"}</span></div>
+      <span class="pill ${negative || incomplete ? "pending" : ""}">${negative ? "Loss-making" : incomplete ? "Incomplete" : "Profitable"}</span></div>
       <div class="card-kpis">
         <span><strong>${money(row.net_earnings_ngn)}</strong> Net Earnings</span>
         <span><strong>${money(row.direct_expenses_ngn + row.maintenance_costs_ngn + (row.incident_costs_ngn || 0))}</strong> direct costs</span>
-        <span><strong>${money(row.central_allocation_ngn)}</strong> central share</span>
+        <span><strong>${money(row.rider_pay_ngn + row.driver_pay_ngn + row.daily_bonuses_ngn)}</strong> pay and bonuses</span>
+        <span><strong>${money(row.central_allocation_ngn + row.daily_overhead_ngn + row.admin_staff_ngn)}</strong> share of company costs</span>
         ${Number(row.delivery_contract_revenue_ngn) ? `<span><strong>${money(row.delivery_contract_revenue_ngn)}</strong> delivery revenue (${row.packages_delivered} pkgs, ${money(row.delivery_margin_ngn)} margin)</span>` : ""}
         <span><strong>${money(row.gross_pnl_ngn)}</strong> gross P&L</span>
       </div>
@@ -1091,12 +1111,15 @@ document.getElementById("exportPnlCsv").addEventListener("click", () => {
   downloadCsv(`fleximotion-pnl-${state.pnl.period_start}-to-${state.pnl.period_end}.csv`, [
     ["amoeba", "active_operators", "trips_completed", "hours_online", "net_earnings_ngn", "direct_expenses_ngn",
       "maintenance_costs_ngn", "incident_costs_ngn", "central_allocation_ngn", "transfer_credits_ngn", "transfer_charges_ngn",
-      "gross_pnl_ngn", "hourly_pnl_ngn", "target_attainment_pct"],
+      "rider_pay_ngn", "driver_pay_ngn", "daily_bonuses_ngn", "daily_overhead_ngn", "admin_staff_ngn",
+      "gross_pnl_ngn", "hourly_pnl_ngn", "target_attainment_pct", "costs_not_entered", "months_without_pay"],
     ...state.pnl.amoebas.map((row) => [
       amoebaName(row.amoeba_id), row.active_operators, row.trips_completed, row.hours_online,
       row.net_earnings_ngn, row.direct_expenses_ngn, row.maintenance_costs_ngn, row.incident_costs_ngn ?? 0, row.central_allocation_ngn,
-      row.transfer_price_credits_ngn, row.transfer_price_charges_ngn, row.gross_pnl_ngn,
-      row.hourly_pnl_ngn ?? "", row.target_attainment_pct ?? ""
+      row.transfer_price_credits_ngn, row.transfer_price_charges_ngn,
+      row.rider_pay_ngn, row.driver_pay_ngn, row.daily_bonuses_ngn, row.daily_overhead_ngn, row.admin_staff_ngn, row.gross_pnl_ngn,
+      row.hourly_pnl_ngn ?? "", row.target_attainment_pct ?? "",
+      state.pnl.missing_costs.map((item) => item.label).join("; "), state.pnl.monthly_pay.left_out_months.join("; ")
     ])
   ]);
 });

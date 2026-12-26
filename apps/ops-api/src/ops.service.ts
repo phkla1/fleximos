@@ -166,6 +166,13 @@ export class OpsService {
     return { today: this.lagosDate(date), minutes };
   }
 
+  // The working day a closeout belongs to. An evening window that runs past
+  // midnight (18:00–04:00) is still closing the day that just ended.
+  closeoutDay(today: string, hour: number, startHour: number, endHour: number) {
+    if (startHour <= endHour || hour >= endHour) return today;
+    return new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  }
+
   // Pay class for delivery attribution. Explicit wins; otherwise a "driver"
   // operator_type maps to driver, everything else (riders on bikes) to rider.
   private operatorClassOf(explicit: unknown, operatorType: unknown): "rider" | "driver" {
@@ -1505,15 +1512,28 @@ export class OpsService {
     // 18:00–04:00). Admins/service (unrestricted scope) may close out any time
     // for corrections; supervisors are held to the window.
     if (!scope.unrestricted) {
+      // Without this, a closeout for someone else's amoeba saves an empty cash
+      // summary and hides that amoeba's real missing closeout.
+      const scopeClauses = ["o.amoeba_id = $1"];
+      const scopeParams: unknown[] = [String(body.amoeba_id)];
+      this.addScope(scopeClauses, scopeParams, scope);
+      if (!(await this.db.one(`SELECT o.operator_id FROM ops_operators o WHERE ${scopeClauses.join(" AND ")} LIMIT 1`, scopeParams))) {
+        throw new ForbiddenException("You can only close out an amoeba you supervise.");
+      }
       const policy: any = await this.db.one(
         "SELECT closeout_window_start_hour, closeout_window_end_hour FROM ops_fleet_policy ORDER BY updated_at DESC LIMIT 1");
       const startHour = policy ? Number(policy.closeout_window_start_hour) : 18;
       const endHour = policy ? Number(policy.closeout_window_end_hour) : 4;
-      const hour = Math.floor(this.lagosClock().minutes / 60);
+      const clock = this.lagosClock();
+      const hour = Math.floor(clock.minutes / 60);
       const open = startHour <= endHour ? (hour >= startHour && hour < endHour) : (hour >= startHour || hour < endHour);
       if (!open) {
         throw new BadRequestException(
           `Closeout is open ${String(startHour).padStart(2, "0")}:00–${String(endHour).padStart(2, "0")}:00 (Lagos). It is not open yet.`);
+      }
+      const closing = this.closeoutDay(clock.today, hour, startHour, endHour);
+      if (this.date(body.record_date) > closing) {
+        throw new BadRequestException(`That day has not ended yet. The day to close out now is ${closing}.`);
       }
     }
     const recordDate = this.date(body.record_date);
@@ -1894,14 +1914,20 @@ export class OpsService {
 
   async createEconomicsPolicy(body: RecordBody, actorPersonId: string) {
     const timestamp = this.now();
+    const effectiveFrom = this.date(body.effective_from || this.lagosDate());
+    const inForce = await this.db.one<any>(
+      "SELECT expected_hours_per_operator FROM ops_economics_policies WHERE effective_from <= $1 ORDER BY effective_from DESC, created_at DESC LIMIT 1",
+      [effectiveFrom]
+    );
     const policy = {
       economics_policy_id: this.id("economics"),
       policy_name: body.policy_name || "Default economics policy",
       admin_staff_daily_cost_ngn: this.number(body.admin_staff_daily_cost_ngn ?? 0, "admin_staff_daily_cost_ngn"),
       operator_labour_share_pct: this.number(body.operator_labour_share_pct ?? 0, "operator_labour_share_pct"),
       daily_overhead_ngn: this.number(body.daily_overhead_ngn ?? 0, "daily_overhead_ngn"),
-      expected_hours_per_operator: this.number(body.expected_hours_per_operator ?? 10, "expected_hours_per_operator"),
-      effective_from: this.date(body.effective_from || this.lagosDate()),
+      driver_monthly_pay_ngn: this.number(body.driver_monthly_pay_ngn ?? 0, "driver_monthly_pay_ngn"),
+      expected_hours_per_operator: this.number(body.expected_hours_per_operator ?? inForce?.expected_hours_per_operator ?? 10, "expected_hours_per_operator"),
+      effective_from: effectiveFrom,
       effective_to: body.effective_to ? this.date(body.effective_to) : null,
       created_by_person_id: actorPersonId,
       created_at: timestamp,
@@ -1911,9 +1937,9 @@ export class OpsService {
     await this.db.exec(
       `INSERT INTO ops_economics_policies
        (economics_policy_id, policy_name, admin_staff_daily_cost_ngn,
-        operator_labour_share_pct, daily_overhead_ngn, expected_hours_per_operator,
+        operator_labour_share_pct, daily_overhead_ngn, driver_monthly_pay_ngn, expected_hours_per_operator,
         effective_from, effective_to, created_by_person_id, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       Object.values(policy)
     );
     await this.audit("economics_policy.created", "economics_policy", policy.economics_policy_id, null, policy, actorPersonId);
@@ -2384,6 +2410,7 @@ export class OpsService {
     const rows = await this.db.many<any>(
       `SELECT o.operator_id, o.person_id, v.vehicle_id, v.plate, v.vehicle_type, v.make_model,
         f.fuel_issue_id, f.quantity AS fuel_quantity, f.unit AS fuel_unit,
+        f.total_cost_ngn AS fuel_paid_ngn,
         d.official_distance_km,
         t.actual_distance_km AS tracker_distance_km,
         p.standard_daily_fuel_quantity, p.expected_distance_km, p.allowed_variance_pct,
@@ -2427,9 +2454,11 @@ export class OpsService {
         ? Number(row.expected_distance_km) / Number(row.standard_daily_fuel_quantity) : null;
       const fuelCost = pricePerUnit !== null && kmPerUnit && distanceForCost !== null && distanceForCost > 0
         ? Math.round((distanceForCost / kmPerUnit) * pricePerUnit * 100) / 100 : null;
-      // Actual dispensed cost (what was issued × unit price) is kept as the
-      // reconciliation/audit figure and powers the real ₦/km efficiency signal.
-      const actualFuelCost = pricePerUnit !== null && row.fuel_quantity
+      // Actual dispensed cost powers the real ₦/km efficiency signal: what the
+      // receipt says was paid, else what was issued × the policy unit price.
+      const actualFuelCost = row.fuel_paid_ngn !== null && row.fuel_paid_ngn !== undefined
+        ? Number(row.fuel_paid_ngn)
+        : pricePerUnit !== null && row.fuel_quantity
         ? Math.round(Number(row.fuel_quantity) * pricePerUnit * 100) / 100 : null;
       return {
         ...row,
@@ -2573,7 +2602,17 @@ export class OpsService {
       [platformAccountId]
     );
     if (!account) throw new BadRequestException("platform_account_id does not identify an active platform account.");
-    // Ensure the mapping exists; an existing registration for this account is fine.
+    // An operator holds one driver id per platform account. If they already hold a
+    // different one, nothing can be mapped or replayed — say so, never report success.
+    const held = await this.db.one<any>(
+      "SELECT platform_operator_id FROM ops_operator_platform_accounts WHERE operator_id = $1 AND platform_account_id = $2",
+      [operatorId, platformAccountId]
+    );
+    if (held && String(held.platform_operator_id) !== platformOperatorId) {
+      throw new ConflictException(
+        `Not mapped: this operator is already linked to driver ID ${held.platform_operator_id} on this platform account. Choose another operator, or correct the existing link first.`);
+    }
+    // Ensure the mapping exists; an existing registration for the same id is fine.
     try {
       await this.registerPlatform(operatorId, {
         platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, registration_status: "active"
@@ -2652,7 +2691,9 @@ export class OpsService {
         [operatorId, this.now(), ...resolvedIds]
       );
     }
-    await this.audit("unmatched_driver.resolved", "operator", operatorId, null,
+    // Only call it resolved if the retained days actually landed.
+    const action = rows.length && !resolvedIds.length ? "unmatched_driver.replay_failed" : "unmatched_driver.resolved";
+    await this.audit(action, "operator", operatorId, null,
       { platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, pending: rows.length - resolvedIds.length, dates: [...dates] }, actorPersonId);
     return { operator_id: operatorId, platform_account_id: platformAccountId, platform_operator_id: platformOperatorId, replayed: resolvedIds.length, pending: rows.length - resolvedIds.length, dates: [...dates] };
   }
@@ -2715,12 +2756,15 @@ export class OpsService {
       const recordDate = String(row.record_date).slice(0, 10);
       const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
       try {
-        await this.ingestDailyRecords(
+        const run: any = await this.ingestDailyRecords(
           { platform_account_id: platformAccountId, record_date: recordDate, source: "live", records: [payload] },
           actorPersonId
         );
-        dates.add(recordDate);
-        resolvedIds.push(row.unmatched_id);
+        // A rejected record is counted, not thrown: keep it pending so its revenue is not lost.
+        if (Number(run?.records_upserted || 0) > 0) {
+          dates.add(recordDate);
+          resolvedIds.push(row.unmatched_id);
+        }
       } catch { /* leave pending on failure; others still proceed */ }
     }
     if (resolvedIds.length) {

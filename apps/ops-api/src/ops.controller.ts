@@ -1017,7 +1017,7 @@ export class OpsController {
   @Post("ops/v1/economics-policies")
   async createEconomicsPolicy(@Req() req: Request, @Headers("idempotency-key") rawKey: string | undefined, @Body() body: Record<string, unknown>) {
     const actor = await this.auth(req);
-    this.identity.requireSystemAdmin(actor);
+    this.identity.requireFinanceMutation(actor);
     return this.mutate(this.key(rawKey), HttpStatus.CREATED, () => this.ops.createEconomicsPolicy(body, actor.person_id));
   }
 

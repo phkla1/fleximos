@@ -102,7 +102,14 @@ Service tokens and Manager/Finance users can publish. Ops remains the canonical 
 GET /ops/v1/pnl?period_start=2026-07-01&period_end=2026-07-05&amoeba_id=amoeba_island
 ```
 
-Per amoeba the response includes Net Earnings, direct expense breakdown, resolved maintenance costs, headcount-allocated central costs, transfer-price credits/charges, gross P&L, hourly P&L (gross ÷ hours online) and target attainment. Company totals are included. Access requires an assigned Manager or Finance role (or system admin); rows respect the caller's scope.
+Per amoeba the response includes Net Earnings, direct expense breakdown, resolved maintenance costs, headcount-allocated central costs, daily overhead and admin staff cost, rider pay, driver pay, daily rider bonuses, transfer-price credits/charges, gross P&L, hourly P&L (gross ÷ hours online) and target attainment. Company totals are included.
+
+- `complete` / `missing_costs`: false and a list while a cost figure has not been entered for some day in the period, so profit is overstated.
+- `monthly_pay`: rider and driver pay is charged by whole month. `included_months` are charged, `left_out_months` are only partly covered by the period, and `unfinished_month` carries expected pay.
+- `accrued_monthly_pay_ngn`: monthly pay averaged over the days in the period. For information, not deducted.
+- `central_expenses_already_covered_ngn`: central expenses not charged because a daily figure covers them.
+
+Access requires an assigned Manager or Finance role (or system admin); rows respect the caller's scope.
 
 ## Operator leaderboard
 

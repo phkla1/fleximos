@@ -382,11 +382,22 @@ test("unions Manager and Finance assignments without granting system administrat
   });
   assert.equal(managerAdjustment.status, 403);
 
+  // Finance enters the daily costs; a manager may not.
+  const saveDailyCosts = (bearer, key) => fetch(`${baseUrl}/ops/v1/economics-policies`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify({ daily_overhead_ngn: 1000, admin_staff_daily_cost_ngn: 2000, effective_from: "2020-01-01" })
+  });
+  assert.equal((await saveDailyCosts(manager.token, "daily-costs-manager")).status, 403);
+
   const finance = await createScopedUser("Island Finance", "+2347000000072", "finance", "amoeba_island", "finance");
   const financeRosterResponse = await fetch(`${baseUrl}/ops/v1/operators`, {
     headers: { Authorization: `Bearer ${finance.token}` }
   });
   assert.equal(financeRosterResponse.status, 200);
+  const dailyCosts = await saveDailyCosts(finance.token, "daily-costs-finance");
+  assert.equal(dailyCosts.status, 201);
+  assert.equal(Number((await dailyCosts.json()).daily_overhead_ngn), 1000);
   const financeRoster = await financeRosterResponse.json();
   assert.ok(financeRoster.data.length > 0);
   assert.ok(financeRoster.data.every((operator) => operator.amoeba_id === "amoeba_island"));
@@ -903,6 +914,16 @@ test("configures revenue pace and fuel efficiency controls", async () => {
     assert.equal(Number(r.fuel_cost_ngn), Math.round(Number(r.official_distance_km) / 20 * price * 100) / 100);
     assert.equal(Number(r.actual_fuel_cost_ngn), Math.round(5 * price * 100) / 100);
   }
+
+  // Once a receipt records what was paid, that is the actual cost — not the policy price.
+  const paid = await request(`/ops/v1/fuel-issues/${fuel.body.fuel_issue_id}`, {
+    method: "PATCH",
+    headers: { "Idempotency-Key": "ops-fuel-paid-001" },
+    body: JSON.stringify({ total_cost_ngn: 7000 })
+  });
+  assert.equal(paid.response.status, 200);
+  const receipted = await request("/ops/v1/mileage-reconciliations?record_date=2026-06-06");
+  assert.equal(Number(receipted.body.data[0].actual_fuel_cost_ngn), 7000);
 
   // Re-saving the same vehicle type + effective date corrects the version
   // in place — it must not stack a duplicate policy row.

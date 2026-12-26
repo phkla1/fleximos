@@ -19,7 +19,8 @@ export type TopPerformerSettings = {
 // net-revenue earner in an amoeba earns a flat cash bonus, but only if their net
 // revenue clears a floor (the accommodated steady target, ₦28k by default). It is
 // a tracked payable — one row per (amoeba, day) that finance can total and mark
-// paid — kept entirely separate from net revenue and Flexi Points.
+// paid — kept entirely separate from net revenue and Flexi Points. Riders only:
+// drivers have no cash bonus plan yet (owner, 25 Dec 2026).
 @Injectable()
 export class TopPerformerService {
   constructor(
@@ -74,7 +75,7 @@ export class TopPerformerService {
   // Compute and persist the winner for every amoeba on `date`. Idempotent: the row
   // is upserted per (date, amoeba), and an amoeba whose best no longer clears the
   // floor has its award removed — unless it was already marked paid, which is left
-  // untouched so a settled payable is never silently rewritten.
+  // untouched so a settled payable is never silently rewritten, or cancelled.
   async settleAwards(date: string): Promise<{ received: number; upserted: number; rejected: number }> {
     const day = this.ops.dateRange({ record_date: date }).to;
     const settings = await this.getSettings();
@@ -84,10 +85,14 @@ export class TopPerformerService {
     // Tiebreak needs registration order + the row's supervisor, which the pace
     // board doesn't carry. One cheap lookup keyed by operator.
     const meta = new Map<string, { activated_at: string; supervisor_person_id: string | null }>();
+    const drivers = new Set<string>();
     const operators = await this.db.many<any>(
-      "SELECT operator_id, activated_at::text AS activated_at, supervisor_person_id FROM ops_operators"
+      "SELECT operator_id, operator_class, activated_at::text AS activated_at, supervisor_person_id FROM ops_operators"
     );
-    for (const op of operators) meta.set(op.operator_id, { activated_at: op.activated_at || "", supervisor_person_id: op.supervisor_person_id || null });
+    for (const op of operators) {
+      meta.set(op.operator_id, { activated_at: op.activated_at || "", supervisor_person_id: op.supervisor_person_id || null });
+      if (op.operator_class === "driver") drivers.add(op.operator_id);
+    }
 
     const byAmoeba = new Map<string, any[]>();
     for (const row of board) {
@@ -100,11 +105,11 @@ export class TopPerformerService {
     let upserted = 0;
     let rejected = 0;
     for (const [amoebaId, rows] of byAmoeba) {
-      const candidates = rows.filter((r) => Number(r.combined_earned_ngn || 0) > settings.threshold_ngn);
+      const candidates = rows.filter((r) => !drivers.has(r.operator_id) && Number(r.combined_earned_ngn || 0) > settings.threshold_ngn);
       if (!candidates.length) {
         // Nobody cleared the floor — drop any stale (unpaid) award for the day.
         await this.db.exec(
-          "DELETE FROM ops_top_performer_awards WHERE record_date=$1 AND amoeba_id=$2 AND status <> 'paid'",
+          "DELETE FROM ops_top_performer_awards WHERE record_date=$1 AND amoeba_id=$2 AND status = 'awarded'",
           [day, amoebaId]
         );
         rejected++;
@@ -137,7 +142,7 @@ export class TopPerformerService {
            threshold_ngn=EXCLUDED.threshold_ngn,
            computed_at=EXCLUDED.computed_at,
            updated_at=EXCLUDED.updated_at
-         WHERE ops_top_performer_awards.status <> 'paid'`,
+         WHERE ops_top_performer_awards.status = 'awarded'`,
         [`award_${randomUUID().replaceAll("-", "").slice(0, 26)}`, day, amoebaId, winner.operator_id,
          winner.person_id || null, supervisor, Math.round(Number(winner.combined_earned_ngn || 0) * 100) / 100,
          settings.amount_ngn, settings.threshold_ngn, timestamp]

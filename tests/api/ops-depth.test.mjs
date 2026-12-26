@@ -323,12 +323,47 @@ test("computes amoeba P&L with expenses, transfer pricing and central allocation
   assert.equal(island.central_allocation_ngn, 4000);
   assert.equal(
     island.gross_pnl_ngn,
-    36500 - 6000 - 18500 - 18500 - 4000 + 2500
+    // Zero unless today is the 1st, when one day is the whole month so far.
+    36500 - 6000 - 18500 - 18500 - 4000 + 2500 - island.rider_pay_ngn
   );
   // Incident + maintenance now outweigh the day's earnings, so the island is
   // loss-making; hourly P&L is still derived from gross over hours online.
   assert.ok(island.gross_pnl_ngn < 0);
   assert.equal(island.hourly_pnl_ngn, Math.round((island.gross_pnl_ngn / island.hours_online) * 100) / 100);
+});
+
+test("entering a cost figure late recalculates a past P&L", async () => {
+  const url = `/ops/v1/pnl?period_start=${today}&period_end=${today}`;
+  const before = (await request(url)).body;
+  assert.equal(before.complete, false);
+  assert.ok(before.missing_costs.some((item) => item.key === "daily_overhead_ngn"));
+  assert.equal(before.monthly_pay.left_out_months.length + before.monthly_pay.included_months.length, 1);
+
+  const status = (await request("/ops/v1/cost-figures")).body;
+  assert.ok(status.missing.length);
+  const saved = await post("/ops/v1/economics-policies", "depth-costs-001", {
+    daily_overhead_ngn: 9000, admin_staff_daily_cost_ngn: 3000, driver_monthly_pay_ngn: 90000, effective_from: status.suggested_from
+  });
+  assert.equal(saved.response.status, 201);
+
+  const after = (await request(url)).body;
+  assert.equal(after.complete, true);
+  assert.equal(after.totals.daily_overhead_ngn, 9000);
+  assert.equal(after.totals.admin_staff_ngn, 3000);
+  // The ₦4,000 of head-office internet is overhead, so it is not charged twice.
+  assert.equal(after.central_expenses_already_covered_ngn, 4000);
+  assert.equal(after.central_expenses_ngn, 0);
+  assert.equal(Math.round(before.totals.gross_pnl_ngn - after.totals.gross_pnl_ngn), 9000 + 3000 - 4000);
+  assert.deepEqual((await request("/ops/v1/cost-figures")).body.missing, []);
+
+  // From the 1st to today, the running month carries its expected pay.
+  const month = (await request(`/ops/v1/pnl?period_start=${today.slice(0, 7)}-01&period_end=${today}`)).body;
+  assert.deepEqual(month.monthly_pay.included_months, [today.slice(0, 7)]);
+  assert.ok(month.totals.rider_pay_ngn > 0);
+
+  const repeated = await post("/ops/v1/expenses", "depth-expense-dup", { expense_date: today, category: "rent", allocation: "central", amount_ngn: 100 });
+  assert.equal(repeated.response.status, 400);
+  assert.match(repeated.body.message || repeated.body.error.message, /counted twice/);
 });
 
 test("ranks operators on the leaderboard and validates config weights", async () => {

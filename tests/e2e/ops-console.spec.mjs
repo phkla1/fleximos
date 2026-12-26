@@ -80,9 +80,14 @@ test.describe("Supervisor Ops console", () => {
     const headers = { Authorization: "Bearer flexi-dev-service-token", "Content-Type": "application/json" };
     const stamp = Date.now();
     const get = async (path) => (await (await request.get(`${opsApi}/ops/v1/${path}`, { headers })).json()).data;
-    const rider = (await get("operators")).find((item) => item.operator_status === "active" && item.vehicle_id);
-    const vehicle = (await get("vehicles")).find((item) => item.vehicle_id === rider.vehicle_id);
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+    // One fuel record per rider per day, and the databases are shared across the run:
+    // take a rider on the same team who has none yet.
+    const riders = (await get("operators")).filter((item) => item.operator_status === "active" && item.vehicle_id);
+    const fuelled = new Set((await get(`fuel-issues?operating_date=${today}`)).map((item) => item.operator_id));
+    const rider = riders.find((item) => item.supervisor_person_id === riders[0].supervisor_person_id && !fuelled.has(item.operator_id));
+    expect(rider, "a rider without fuel today").toBeTruthy();
+    const vehicle = (await get("vehicles")).find((item) => item.vehicle_id === rider.vehicle_id);
     const policy = await request.post(`${opsApi}/ops/v1/vehicle-efficiency-policies`, {
       headers: { ...headers, "Idempotency-Key": `e2e-alert-policy-${stamp}` },
       data: { vehicle_type: vehicle.vehicle_type, powertrain: vehicle.powertrain || null, fuel_type: "petrol", standard_daily_fuel_quantity: 5, fuel_unit: "litres", expected_distance_km: 100, allowed_variance_pct: 10, price_per_unit_ngn: 900, fuel_price_variance_pct: 10, effective_from: today }
@@ -207,6 +212,11 @@ test.describe("Supervisor Ops console", () => {
     const ops = `${opsApi}/ops/v1`;
     const roster = (await (await request.get(`${ops}/operators`, { headers })).json()).data;
     const rider = roster.find((item) => item.operator_status === "active" && item.amoeba_id === "amoeba_island");
+    // Unanswered SOS calls outrank an accident on the first screen, so answer any
+    // that earlier tests left behind.
+    for (const old of (await (await request.get(`${ops}/sos`, { headers })).json()).data.filter((item) => !item.acknowledged_at)) {
+      await request.post(`${ops}/sos/${old.sos_id}/acknowledge`, { headers: { ...headers, "Idempotency-Key": `e2e-sos-clear-${old.sos_id}` }, data: {} });
+    }
     const sent = await request.post(`${ops}/sos`, {
       headers: { ...headers, "Idempotency-Key": `e2e-sos-${Date.now()}` },
       data: { operator_id: rider.operator_id, gps_lat: 6.43, gps_lng: 3.42 }
@@ -292,6 +302,19 @@ test.describe("Supervisor Ops console", () => {
     await expect(page.locator('#fuelIssueForm select[name="unit"] option[value="kWh"]')).toHaveCount(1);
     await expect(page.locator("#mileageList .mileage-row").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Confirm fuel" })).toBeVisible();
+  });
+
+  test("after midnight, closeout points to the day that just ended", async ({ page }) => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    await page.clock.setFixedTime(new Date(`${tomorrow}T00:30:00+01:00`));
+    await page.goto(`${url}#closeout`);
+    await expect(page.locator("#notice")).toContainText("Connected");
+    await page.locator("[data-quick-range='today']").click();
+    await expect(page.locator("#closeoutList")).toContainText(`${tomorrow} has not ended yet`);
+    await expect(page.locator("[data-submit-closeout]")).toHaveCount(0);
+    await page.getByRole("button", { name: `Go to ${today}` }).first().click();
+    await expect(page.locator("#closeoutList")).toContainText(`Closeout for ${today}`);
   });
 
   test("submits a structured daily closeout", async ({ page }) => {
@@ -1075,8 +1098,12 @@ test.describe("Ops admin console", () => {
     await expect(page.locator("#notice")).toContainText("Connected");
     const row = page.locator("#unmatchedDriverList article").filter({ hasText: "E2E Unmapped" });
     await expect(row).toBeVisible();
-    // Map to the first real operator and backfill.
-    await row.locator("select[data-unmatched-operator]").selectOption({ index: 1 });
+    // Map to an operator with no driver id on this account yet, and backfill.
+    const get = async (path) => (await (await request.get(`${opsBase}/ops/v1/${path}`, { headers })).json()).data;
+    const linked = new Set((await get("platform-registrations"))
+      .filter((item) => item.platform_account_id === account.platform_account_id).map((item) => item.operator_id));
+    const free = (await get("operators")).find((item) => item.operator_status === "active" && !linked.has(item.operator_id));
+    await row.locator("select[data-unmatched-operator]").selectOption(free.operator_id);
     await row.getByRole("button", { name: "Map & backfill" }).click();
     await expect(page.locator("#notice")).toContainText("backfilled");
     // The driver leaves the queue once resolved.

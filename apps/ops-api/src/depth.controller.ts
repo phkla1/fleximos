@@ -18,6 +18,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request, Response } from "express";
 import { AuthService } from "./auth.service.js";
+import { CostFiguresService } from "./cost-figures.service.js";
 import { DepthService } from "./depth.service.js";
 import { OpsService } from "./ops.service.js";
 import { PushService } from "./push.service.js";
@@ -28,7 +29,8 @@ export class DepthController {
     @Inject(DepthService) private readonly depth: DepthService,
     @Inject(OpsService) private readonly ops: OpsService,
     @Inject(AuthService) private readonly identity: AuthService,
-    @Inject(PushService) private readonly push: PushService
+    @Inject(PushService) private readonly push: PushService,
+    @Inject(CostFiguresService) private readonly costs: CostFiguresService
   ) {}
 
   private auth(req: Request) {
@@ -503,6 +505,16 @@ export class DepthController {
       { period_start: periodStart, period_end: periodEnd, amoeba_id: amoebaId },
       this.identity.dataScope(actor)
     );
+  }
+
+  @ApiTags("P&L")
+  @ApiBearerAuth()
+  @Get("ops/v1/cost-figures")
+  @ApiOperation({ summary: "Cost figures in force today and any nobody has entered since work began" })
+  async costFigures(@Req() req: Request) {
+    const actor = await this.auth(req);
+    this.identity.requireBusinessOversight(actor);
+    return this.costs.status();
   }
 
   // ------------------------------------------------------------ leaderboard

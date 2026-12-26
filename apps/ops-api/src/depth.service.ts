@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { AuthService, type OpsActor, type OpsDataScope } from "./auth.service.js";
+import { CostFiguresService } from "./cost-figures.service.js";
 import { DatabaseService } from "./database.service.js";
 import { DeliveriesService } from "./deliveries.service.js";
 import { DocumentStoreService } from "./document-store.js";
@@ -66,7 +67,8 @@ export class DepthService {
     @Inject(DeliveriesService) private readonly deliveries: DeliveriesService,
     @Inject(DocumentStoreService) private readonly store: DocumentStoreService,
     @Inject(AuthService) private readonly identity: AuthService,
-    @Inject(NotificationService) private readonly notifications: NotificationService
+    @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(CostFiguresService) private readonly costs: CostFiguresService
   ) {}
 
   // Queue a web push and attempt it immediately (SOS is time-critical, so it must
@@ -904,6 +906,12 @@ export class DepthService {
     const allocation = String(body.allocation || (body.amoeba_id ? "direct" : "central"));
     if (!["direct", "central"].includes(allocation)) throw new BadRequestException("allocation must be 'direct' or 'central'.");
     if (allocation === "direct" && !body.amoeba_id) throw new BadRequestException("A direct expense requires amoeba_id.");
+    if (allocation === "central") {
+      const covered = await this.costs.duplicateOf(category, this.date(body.expense_date, "expense_date"));
+      if (covered) {
+        throw new BadRequestException(`${covered} already covers company-wide ${category} on this date, so this would be counted twice. Raise that figure instead, charge the expense to one amoeba, or use the category "other" for a one-off.`);
+      }
+    }
     const timestamp = this.now();
     const expense = {
       expense_id: this.id("expense"),
@@ -1001,7 +1009,7 @@ export class DepthService {
     const periodStart = filters.period_start ? this.date(filters.period_start, "period_start") : periodEnd;
     if (periodStart > periodEnd) throw new BadRequestException("period_start must not be after period_end.");
 
-    const perfClauses: string[] = ["r.record_date BETWEEN $1 AND $2"];
+    const perfClauses: string[] = ["r.record_date BETWEEN $1 AND $2", "o.is_test = false"];
     const perfParams: unknown[] = [periodStart, periodEnd];
     if (filters.amoeba_id) {
       perfParams.push(filters.amoeba_id);
@@ -1025,12 +1033,12 @@ export class DepthService {
 
     const headcount = await this.db.many<any>(
       `SELECT amoeba_id, COUNT(*) AS active_operators
-       FROM ops_operators WHERE operator_status = 'active' GROUP BY amoeba_id`
+       FROM ops_operators WHERE operator_status = 'active' AND is_test = false GROUP BY amoeba_id`
     );
 
     const targetRows = await this.db.many<any>(
       `SELECT o.amoeba_id, SUM(o.daily_revenue_target_ngn) AS daily_target_ngn
-       FROM ops_operators o WHERE o.operator_status = 'active' GROUP BY o.amoeba_id`
+       FROM ops_operators o WHERE o.operator_status = 'active' AND o.is_test = false GROUP BY o.amoeba_id`
     );
 
     const directExpenses = await this.db.many<any>(
@@ -1041,12 +1049,13 @@ export class DepthService {
       [periodStart, periodEnd]
     );
 
-    const centralExpense = await this.db.one<any>(
-      `SELECT COALESCE(SUM(amount_ngn), 0) AS amount_ngn
+    const centralExpenses = await this.db.many<any>(
+      `SELECT category, expense_date, amount_ngn
        FROM ops_expenses
        WHERE expense_date BETWEEN $1 AND $2 AND (amoeba_id IS NULL OR allocation = 'central')`,
       [periodStart, periodEnd]
     );
+    const figures = await this.costs.forPeriod(periodStart, periodEnd);
 
     const maintenanceCosts = await this.db.many<any>(
       `SELECT v.amoeba_id, SUM(m.cost_ngn) AS amount_ngn
@@ -1091,11 +1100,18 @@ export class DepthService {
     );
 
     const totalHeadcount = headcount.reduce((sum, row) => sum + Number(row.active_operators), 0);
-    const centralTotal = Number(centralExpense?.amount_ngn || 0);
+    // An expense typed in before its daily figure existed is not charged again.
+    let centralTotal = 0;
+    let alreadyCovered = 0;
+    for (const row of centralExpenses) {
+      if (figures.covers(row.category, row.expense_date)) alreadyCovered += Number(row.amount_ngn);
+      else centralTotal += Number(row.amount_ngn);
+    }
 
     const amoebaIds = new Set<string>([
       ...performance.map((row) => row.amoeba_id),
-      ...headcount.map((row) => row.amoeba_id)
+      ...headcount.map((row) => row.amoeba_id),
+      ...([...figures.by_amoeba.keys()] as string[])
     ]);
     if (filters.amoeba_id) {
       for (const id of [...amoebaIds]) if (id !== filters.amoeba_id) amoebaIds.delete(id);
@@ -1106,6 +1122,17 @@ export class DepthService {
     const deliveryByAmoeba = await this.deliveries.amoebaDeliveryTotals(periodStart, periodEnd);
     for (const amoebaId of deliveryByAmoeba.keys()) {
       if (!filters.amoeba_id || amoebaId === filters.amoeba_id) amoebaIds.add(amoebaId);
+    }
+    // A manager limited to some amoebas sees only those: rows now carry pay.
+    if (!scope.unrestricted) {
+      const clauses: string[] = [];
+      const params: unknown[] = [];
+      this.operatorScopeClause(clauses, params, scope);
+      const visible = new Set<string>([
+        ...(scope.amoeba_ids || []),
+        ...(await this.db.many<any>(`SELECT DISTINCT o.amoeba_id FROM ops_operators o WHERE ${clauses.join(" AND ")}`, params)).map((row) => row.amoeba_id)
+      ]);
+      for (const id of [...amoebaIds]) if (!visible.has(id)) amoebaIds.delete(id);
     }
 
     const rows = [...amoebaIds].sort().map((amoebaId) => {
@@ -1120,7 +1147,11 @@ export class DepthService {
       const maintenance = Number(maintenanceCosts.find((row) => row.amoeba_id === amoebaId)?.amount_ngn || 0);
       const incident = Number(incidentCosts.find((row) => row.amoeba_id === amoebaId)?.amount_ngn || 0)
         + Number(accidentCosts.find((row) => row.amoeba_id === amoebaId)?.amount_ngn || 0);
-      const centralAllocation = totalHeadcount ? (centralTotal * operators) / totalHeadcount : 0;
+      const headcountShare = totalHeadcount ? operators / totalHeadcount : 0;
+      const centralAllocation = centralTotal * headcountShare;
+      const overhead = figures.overhead_ngn * headcountShare;
+      const adminStaff = figures.admin_staff_ngn * headcountShare;
+      const pay = figures.by_amoeba.get(amoebaId) || { rider_pay_ngn: 0, driver_pay_ngn: 0, daily_bonuses_ngn: 0, accrued_monthly_pay_ngn: 0 };
       const transferCredits = transferEvents
         .filter((row) => row.from_amoeba_id === amoebaId)
         .reduce((sum, row) => sum + Number(row.amount_ngn), 0);
@@ -1130,7 +1161,8 @@ export class DepthService {
       const delivery = deliveryByAmoeba.get(amoebaId) || { contract: 0, allocated: 0, delivered: 0 };
       // Delivery revenue enters P&L at contract price; the allocated value is
       // the operator-facing figure, and the spread is company margin.
-      const grossPnl = netEarnings + delivery.contract - directTotal - maintenance - incident - centralAllocation + transferCredits - transferCharges;
+      const grossPnl = netEarnings + delivery.contract - directTotal - maintenance - incident - centralAllocation
+        - overhead - adminStaff - pay.rider_pay_ngn - pay.driver_pay_ngn - pay.daily_bonuses_ngn + transferCredits - transferCharges;
       const dailyTarget = Number(targetRows.find((row) => row.amoeba_id === amoebaId)?.daily_target_ngn || 0);
       const periodTarget = dailyTarget * dayCount;
       return {
@@ -1152,6 +1184,12 @@ export class DepthService {
         maintenance_costs_ngn: Math.round(maintenance * 100) / 100,
         incident_costs_ngn: Math.round(incident * 100) / 100,
         central_allocation_ngn: Math.round(centralAllocation * 100) / 100,
+        daily_overhead_ngn: Math.round(overhead * 100) / 100,
+        admin_staff_ngn: Math.round(adminStaff * 100) / 100,
+        rider_pay_ngn: Math.round(pay.rider_pay_ngn * 100) / 100,
+        driver_pay_ngn: Math.round(pay.driver_pay_ngn * 100) / 100,
+        daily_bonuses_ngn: Math.round(pay.daily_bonuses_ngn * 100) / 100,
+        accrued_monthly_pay_ngn: Math.round(pay.accrued_monthly_pay_ngn * 100) / 100,
         transfer_price_credits_ngn: Math.round(transferCredits * 100) / 100,
         transfer_price_charges_ngn: Math.round(transferCharges * 100) / 100,
         gross_pnl_ngn: Math.round(grossPnl * 100) / 100,
@@ -1176,14 +1214,28 @@ export class DepthService {
       { net_earnings_ngn: 0, delivery_contract_revenue_ngn: 0, delivery_margin_ngn: 0, direct_expenses_ngn: 0, maintenance_costs_ngn: 0, incident_costs_ngn: 0, central_allocation_ngn: 0, gross_pnl_ngn: 0, hours_online: 0 }
     );
 
+    const costTotal = (field: "daily_overhead_ngn" | "admin_staff_ngn" | "rider_pay_ngn" | "driver_pay_ngn" | "daily_bonuses_ngn" | "accrued_monthly_pay_ngn") =>
+      Math.round(rows.reduce((sum, row) => sum + row[field], 0) * 100) / 100;
+
     return {
       period_start: periodStart,
       period_end: periodEnd,
+      // False while a figure nobody has entered makes profit look better than it is.
+      complete: figures.missing.length === 0,
+      missing_costs: figures.missing,
+      monthly_pay: figures.monthly_pay,
       central_expenses_ngn: Math.round(centralTotal * 100) / 100,
+      central_expenses_already_covered_ngn: Math.round(alreadyCovered * 100) / 100,
       allocation_basis: "active_operator_headcount",
       totals: {
         ...totals,
         net_earnings_ngn: Math.round(totals.net_earnings_ngn * 100) / 100,
+        daily_overhead_ngn: costTotal("daily_overhead_ngn"),
+        admin_staff_ngn: costTotal("admin_staff_ngn"),
+        rider_pay_ngn: costTotal("rider_pay_ngn"),
+        driver_pay_ngn: costTotal("driver_pay_ngn"),
+        daily_bonuses_ngn: costTotal("daily_bonuses_ngn"),
+        accrued_monthly_pay_ngn: costTotal("accrued_monthly_pay_ngn"),
         gross_pnl_ngn: Math.round(totals.gross_pnl_ngn * 100) / 100,
         hourly_pnl_ngn: totals.hours_online ? Math.round((totals.gross_pnl_ngn / totals.hours_online) * 100) / 100 : null
       },
