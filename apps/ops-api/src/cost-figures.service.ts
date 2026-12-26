@@ -127,15 +127,29 @@ export class CostFiguresService {
     ];
   }
 
+  // Months with no fuel, or no other running cost, recorded at all. A repair costed
+  // on its maintenance report counts, because the P&L already charges it.
+  private async monthsWithoutExpenses(start: string, end: string) {
+    const months = [...new Set(daysBetween(start, end).map((date) => date.slice(0, 7)))];
+    const rows = await this.db.many<any>(
+      `SELECT to_char(expense_date, 'YYYY-MM') AS ym, category = 'fuel' AS is_fuel FROM ops_expenses
+       UNION
+       SELECT to_char(resolved_at, 'YYYY-MM'), false FROM ops_maintenance_reports WHERE status = 'resolved' AND cost_ngn > 0`
+    );
+    const without = (fuel: boolean) => months.filter((ym) => !rows.some((row) => row.ym === ym && row.is_fuel === fuel));
+    return { fuel: without(true), running_costs: without(false) };
+  }
+
   // What finance still has to enter, over the whole life of the business.
   async status() {
     const [policies, since] = await Promise.all([this.policies(), this.firstDay()]);
     const today = this.ops.lagosDate();
-    const missing = await this.missing(policies, since, today);
+    const [missing, monthsWithout] = await Promise.all([this.missing(policies, since, today), this.monthsWithoutExpenses(since, today)]);
     const current = Object.fromEntries((Object.keys(figureLabels) as FigureKey[]).map((key) => [key, figureOn(policies, key, today) || null]));
     return {
       since,
       missing,
+      months_without: monthsWithout,
       // Where a new entry should start so that nothing is left uncovered.
       suggested_from: missing.filter((item) => item.key !== "package_rate").map((item) => item.first_missing_date).sort()[0] || today,
       current

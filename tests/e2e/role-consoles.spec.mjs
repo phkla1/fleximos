@@ -152,7 +152,8 @@ test.describe("role consoles", () => {
       const missing = Object.keys(labels).filter((key) => !entered[key])
         .map((key) => ({ key, label: labels[key], first_missing_date: "2026-10-31", missing_days: 57, total_days: 57 }));
       if (rateMissing) missing.push({ key: "package_rate", label: "Package rate", first_missing_date: "2026-11-12", missing_days: 9, total_days: 57 });
-      return route.fulfill({ json: { since: "2026-10-31", missing, suggested_from: missing.length ? "2026-10-31" : "2026-12-26", current: entered } });
+      const none = (fuel) => expenses.some((item) => (item.category === "fuel") === fuel) ? [] : ["2026-11", "2026-12"];
+      return route.fulfill({ json: { since: "2026-10-31", missing, months_without: { fuel: none(true), running_costs: none(false) }, suggested_from: missing.length ? "2026-10-31" : "2026-12-26", current: entered } });
     });
     await page.route("**/ops/v1/economics-policies", (route) => {
       saved.push(route.request().postDataJSON());
@@ -166,56 +167,58 @@ test.describe("role consoles", () => {
       return route.fulfill({ status: 201, json: {} });
     });
     const banner = page.locator("#costBanner");
-    const title = page.locator("#costGapsTitle");
+    const title = page.locator("#costBannerTitle");
+    const enter = (name) => banner.getByRole("button", { name: `Enter ${name}` }).click();
 
     await page.goto(`/apps/finance-console/?opsApiBase=${opsApi}&foundationApiBase=${foundationApi}&paymentsApiBase=${paymentsApi}`);
-    await expect(banner).toContainText("daily overhead and admin staff daily cost not entered");
-    await expect(banner).toContainText("31 October 2026");
-    await expect(title).toHaveText("4 cost figures not entered");
+    await expect(title).toHaveText("Action needed: 4 costs not entered");
+    await expect(banner).toContainText("Not entered for any day since 31 October 2026");
+    await expect(banner.locator("li", { hasText: "Fuel" })).toContainText("None recorded for November 2026 and December 2026");
 
     // What is known can be saved on its own; a blank is not sent as zero.
-    await banner.getByRole("button", { name: "Enter figures" }).click();
+    await enter("total daily overhead");
     const form = page.locator("#dailyCostForm");
+    await expect(form.getByLabel("Total overhead per day")).toBeFocused();
     await expect(form.locator('[name="effective_from"]')).toHaveValue("2026-10-31");
-    await form.getByLabel("Total overhead per day").fill("2000");
+    await form.getByLabel("Total overhead per day").fill("12000");
+    await expect(page.locator("#dailyCostMonthly")).toHaveText("That is about ₦365,000 a month for overhead.");
     await form.getByRole("button", { name: "Save figures" }).click();
-    await expect(banner).toContainText("Profit is overstated: admin staff daily cost not entered");
+    await expect(title).toHaveText("Action needed: 3 costs not entered");
     await expect(page.locator("#notice")).toContainText("Profit is recalculated from 31 October 2026");
-    expect(saved[0]).toEqual({ policy_name: "Daily costs", daily_overhead_ngn: 2000, effective_from: "2026-10-31" });
+    expect(saved[0]).toEqual({ policy_name: "Daily costs", daily_overhead_ngn: 12000, effective_from: "2026-10-31" });
 
+    await enter("total admin staff daily cost");
+    await expect(form.getByLabel("Total admin staff cost per day")).toBeFocused();
     await form.getByLabel("Total admin staff cost per day").fill("1000");
     await form.getByRole("button", { name: "Save figures" }).click();
-    await expect(banner).toBeHidden();
-    await expect(title).toHaveText("2 cost figures not entered");
+    await expect(title).toHaveText("Action needed: 2 costs not entered");
 
     // Packages with no rate also hold the banner up, and are fixed under Delivery pricing.
     rateMissing = true;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(banner).toContainText("Profit is overstated: package rate not entered");
-    await banner.getByRole("button", { name: "Enter figures" }).click();
-    await expect(page.locator('#allocatedPriceForm [name="price_ngn"]')).toBeVisible();
+    await enter("package rate");
+    await expect(page.locator('#allocatedPriceForm [name="price_ngn"]')).toBeFocused();
     rateMissing = false;
-    await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(banner).toBeHidden();
 
-    await page.getByText("Record an expense", { exact: true }).click();
     const expense = page.locator("#expenseForm");
-    const record = async (category, amount) => {
-      await expense.locator('[name="category"]').selectOption(category);
+    const record = async (item, category, amount) => {
+      await enter(item);
+      await expect(expense.locator('[name="category"]')).toHaveValue(category);
       await expense.locator('[name="amount_ngn"]').fill(amount);
       await expense.getByRole("button", { name: "Save expense" }).click();
     };
-    await record("fuel", "5000");
-    await expect(title).toHaveText("1 cost figure not entered");
-    await record("maintenance", "9000");
-    await expect(title).toHaveText("All key cost figures have been entered");
+    await record("fuel", "fuel", "5000");
+    await expect(title).toHaveText("Action needed: 1 cost not entered");
+    await record("repairs and other running costs", "maintenance", "9000");
+    await expect(banner).toBeHidden();
+    await expect(page.locator("#costGapsContext")).toContainText("every month has fuel and running costs");
     expect(expenses[0]).toMatchObject({ category: "maintenance", amount_ngn: 9000, allocation: "central", amoeba_id: null });
     await expect(page.locator("#expenseList .data-row")).toHaveCount(2);
 
     // A failed read is reported as such, never as a missing figure.
     fail = true;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(title).toHaveText("Some cost figures could not be checked");
+    await expect(title).toHaveText("Cost figures could not be checked");
   });
 
   test("manager P&L shows pay and overhead, and says when it is incomplete", async ({ page }) => {

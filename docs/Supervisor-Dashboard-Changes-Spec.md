@@ -45,11 +45,10 @@ Settled by the owner on 24 to 26 Dec 2026:
 - **Top-performer bonuses given to drivers:** cancelled in production on 26 Dec (12 bonuses, ₦24,000,
   none marked paid). Production can create new ones until this release goes live there.
 
-Still to come from the owner:
-
-- **Rates by package size.** The owner's plan names ₦700 for small packages and ₦1,200 for medium. The ops
-  panel holds one driver rate, ₦1,000, with no size. Jumia sends a size (S, M or L) for each package;
-  Speedaf does not send one. Until this is settled, the panel's single rate applies.
+- **Package rates:** ₦1,200 for a Speedaf package given to a driver, ₦1,000 for Jumia, ₦700 for riders.
+  There is no split by size: Speedaf does not send one, riders carry only small packages, and drivers
+  carry mostly medium and large. The Speedaf rate is "for now". Rates are set in the ops panel by customer and class.
+- **Drivers no longer do ride-hailing.** Their revenue is deliveries.
 
 ## 3. A — Closing out the last working day
 
@@ -401,6 +400,11 @@ Built, except fuel (§7).
 - Driver pay is charged by the day, so it needs no payday date and appears in every period, past ones
   included. A back-dated rate change in the ops panel corrects past pay.
 - The three driver figures are stored in the earnings settings and have no edit screen yet.
+- **How overhead and admin staff cost are shared:** by active headcount, riders and drivers alike. An
+  amoeba with 16 of 58 active people carries 16/58. Today's headcount is used for past periods too. People
+  with no amoeba carry their share under "Unassigned".
+- **Calendar days:** both are charged every day, Sundays and holidays included. The daily figure is a
+  normal month's total × 12 ÷ 365.
 - Pay follows the amoeba a person is in now, as their revenue does.
 - Test operators are excluded.
 
@@ -412,6 +416,9 @@ Built, except fuel (§7).
 - **Daily overhead** covers shared running costs such as rent and utilities. While it is in force, a
   *central* expense for rent, utilities or overhead is refused with a message. The same applies to
   central salaries while an admin staff cost is in force.
+- **What the system cannot detect:** admin salaries typed inside the overhead figure, a supervisor's pay
+  entered both as admin staff and as an amoeba expense, and a repair entered both on its maintenance
+  report and as an expense. The entry forms warn about each.
 - Such expenses entered before the daily figure existed stay on record, but the P&L does not charge
   them again on the days the figure covers.
 - Analytics takes staff cost, pay and overhead from the P&L. It averages monthly pay over the days
@@ -428,7 +435,8 @@ Built, except fuel (§7).
   Setting a rate dated from the first such day fixes them.
 - Figures can be entered one at a time. A blank stays "not entered" and never hides an earlier figure.
 - A figure that changes is entered again with the date the new one starts.
-- **Cost figures** in the finance console also flags running expenses and fuel for the current month.
+- **Fuel, and repairs and other running costs,** are in the same banner for every month with none recorded.
+  A repair costed on its maintenance report counts. Each item has a button to the form that clears it.
 - The manager P&L and its CSV download name the missing figures. The manager console shows
   "Incomplete" instead of "Profitable". Analytics shows "Breakeven unknown".
 

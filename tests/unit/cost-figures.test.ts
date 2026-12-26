@@ -40,7 +40,9 @@ function service(policies: any[], daysWithoutRate: string[] = []) {
   const drivers = [{ operator_id: "driver", operator_class: "driver", amoeba_id: "b" }];
   const db = {
     one: async () => ({ first_day: "2026-10-31" }),
-    many: async (sql: string) => sql.includes("ops_economics_policies") ? policies : sql.includes("ops_top_performer_awards") ? [{ amoeba_id: "a", amount_ngn: 2000 }]
+    many: async (sql: string) => sql.includes("ops_economics_policies") ? policies
+      : sql.includes("ops_expenses") ? [{ ym: "2026-11", is_fuel: true }, { ym: "2026-12", is_fuel: false }]
+      : sql.includes("ops_top_performer_awards") ? [{ amoeba_id: "a", amount_ngn: 2000 }]
       : sql.includes("operator_class = 'driver'") ? drivers : riders
   };
   const earnings = {
@@ -74,6 +76,7 @@ test("gaps are found from the first day of work, and one back-dated entry closes
   const before = await service([]).status();
   assert.deepEqual(before.missing.map((item) => item.key), ["daily_overhead_ngn", "admin_staff_daily_cost_ngn"]);
   assert.equal(before.suggested_from, "2026-10-31");
+  assert.deepEqual(before.months_without, { fuel: ["2026-10", "2026-12"], running_costs: ["2026-10", "2026-11"] });
   const after = await service([policy("2026-10-31", { daily_overhead_ngn: 1000, admin_staff_daily_cost_ngn: 500 })]).status();
   assert.deepEqual(after.missing, []);
   assert.equal(after.suggested_from, "2026-12-26");

@@ -43,7 +43,7 @@ Only send the figures that are known. The P&L is calculated on read, so a row wi
 
 Checks every day since the first recorded work. Returns `since`, `missing` (each with `key`, `label`,
 `first_missing_date`, `missing_days`, `total_days`), `suggested_from` (the date a new entry should start
-so that no gap is left) and `current`. `missing` also carries `package_rate`: days when packages were delivered with no allocated price. The finance console banner reads it.
+so that no gap is left) and `current`. `months_without` lists the months with no `fuel` or no other `running_costs` recorded. `missing` also carries `package_rate`: days when packages were delivered with no allocated price. The finance console banner reads it.
 
 ## Dashboard usage
 

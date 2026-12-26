@@ -36,7 +36,7 @@ const ids = [
   "adjustmentDialogSummary", "adjustmentOperatorId", "adjustmentType", "adjustmentAmount",
   "adjustmentReason", "adjustmentEvidence", "adjustmentNotes",
   "deliveryCustomerList", "deliveryCustomerForm", "deliveryCustomerPanel",
-  "costBanner", "costBannerTitle", "costBannerText", "costBannerButton", "dailyCostPanel", "costGapsTitle", "costGapsContext", "costGapsList", "costEntry", "dailyCostForm", "expenseForm", "expenseAmoeba", "expenseList",
+  "costBanner", "costBannerTitle", "costBannerText", "costBannerList", "dailyCostPanel", "dailyCostMonthly", "expensePanel", "costGapsContext", "costEntry", "dailyCostForm", "expenseForm", "expenseAmoeba", "expenseList",
   "allocatedPriceList", "allocatedPriceForm", "pricingViewOnly", "pricingAccessNote"
 ];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -1093,58 +1093,42 @@ function allocatedStatus(price, sameScope) {
 
 const longDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" });
 
-// Flags every cost figure nobody has entered yet, so a missing cost is never
-// read as a cost of zero. The server checks every day since work began.
+// Lists every cost nobody has entered yet in a banner at the top of the page, so a
+// missing cost is a pending action and is never read as a cost of zero. The server
+// checks every day and month since work began.
 function renderCostGaps() {
-  const month = new Date(`${state.operatingDate}T00:00:00`).toLocaleDateString("en-NG", { month: "long", year: "numeric" });
+  const monthName = (ym) => new Date(`${ym}-01T00:00:00`).toLocaleDateString("en-NG", { month: "long", year: "numeric" });
+  const month = monthName(state.operatingDate.slice(0, 7));
   const canEnter = canFinanceMutate();
-  const missingFigures = state.costFigures?.missing || [];
-  const figureItem = (label, key, where = "Enter it below") => {
-    const gap = missingFigures.find((item) => item.key === key);
-    return {
-      label, unread: !state.costFigures, missing: Boolean(gap),
-      detail: gap ? `Not entered for ${gap.missing_days === gap.total_days ? "any day" : `${gap.missing_days} days`} since ${longDate(gap.first_missing_date)}` : "",
-      where: canEnter ? where : "Finance, an owner or an admin enters it here"
-    };
+  const joined = (names) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const figures = state.costFigures;
+  const figureItem = (label, key, go) => {
+    const gap = figures?.missing.find((item) => item.key === key);
+    return gap && { label, go, detail: `Not entered for ${gap.missing_days === gap.total_days ? "any day" : `${gap.missing_days} days`} since ${longDate(gap.first_missing_date)}` };
   };
-  const fuelExpenses = state.expenses?.filter((item) => item.category === "fuel");
-  const runningExpenses = state.expenses?.filter((item) => item.category !== "fuel");
-  // The figures profit cannot do without stay in a banner until they are entered.
-  el.costBanner.hidden = !missingFigures.length;
-  if (missingFigures.length) {
-    const names = missingFigures.map((item) => item.label.toLowerCase());
-    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    el.costBannerTitle.textContent = `Profit is overstated: ${list} not entered`;
-    el.costBannerText.textContent = `Missing since ${longDate(missingFigures.map((item) => item.first_missing_date).sort()[0])}. Once entered, past profit is recalculated automatically.`;
-    el.costBannerButton.hidden = !canEnter;
-  }
-  const items = [
-    figureItem("Total daily overhead", "daily_overhead_ngn"),
-    figureItem("Total admin staff daily cost", "admin_staff_daily_cost_ngn"),
-    figureItem("Package rate", "package_rate", "Set it under Delivery pricing, dated from the first day missing"),
-    {
-      label: "Running expenses", unread: state.expenses === null, missing: !runningExpenses?.length,
-      detail: `None entered for ${month}`, where: canEnter ? "Enter it below, under record an expense" : "Finance, a manager, an owner or an admin enters it"
-    },
-    {
-      label: "Fuel", unread: state.expenses === null, missing: !fuelExpenses?.length,
-      detail: `None entered for ${month}${state.fuelIssues?.length ? ". Fuel logged by supervisors is not in the P&L yet" : ""}`,
-      where: canEnter ? "Enter it below, under record an expense" : "Finance, a manager, an owner or an admin enters it"
-    }
-  ];
-  const gaps = items.filter((item) => item.unread || item.missing);
-  const missing = gaps.filter((item) => !item.unread);
-  el.costGapsTitle.textContent = missing.length
-    ? `${missing.length} cost ${missing.length === 1 ? "figure" : "figures"} not entered`
-    : gaps.length ? "Some cost figures could not be checked" : "All key cost figures have been entered";
-  el.costGapsContext.textContent = gaps.length
-    ? "Profit and breakeven figures are incomplete until these are entered."
-    : "Overhead and admin staff cost are entered for every day, and this month has fuel and running expenses.";
-  el.costGapsList.innerHTML = gaps.map((item) => `
-    <article class="data-row alert ${item.unread ? "" : "critical"}">
-      <div><strong>${item.label}</strong><small>${item.unread ? "Could not be checked. Refresh to try again" : escapeHtml(item.detail)}</small></div>
-      <div><small>${item.unread ? "" : item.where}</small></div>
-    </article>`).join("");
+  const monthItem = (label, key, go, note = "") => {
+    const months = figures?.months_without[key] || [];
+    return months.length && { label, go, detail: `None recorded for ${joined(months.map(monthName))}${note}` };
+  };
+  const gaps = [
+    figureItem("Total daily overhead", "daily_overhead_ngn", "daily_overhead_ngn"),
+    figureItem("Total admin staff daily cost", "admin_staff_daily_cost_ngn", "admin_staff_daily_cost_ngn"),
+    figureItem("Package rate", "package_rate", "pricing"),
+    monthItem("Fuel", "fuel", "fuel", state.fuelIssues?.length ? ". Fuel logged by supervisors is not in the P&L yet" : ""),
+    monthItem("Repairs and other running costs", "running_costs", "maintenance")
+  ].filter(Boolean);
+  el.costBanner.hidden = Boolean(figures) && !gaps.length;
+  el.costBannerTitle.textContent = figures
+    ? `Action needed: ${gaps.length} ${gaps.length === 1 ? "cost" : "costs"} not entered`
+    : "Cost figures could not be checked";
+  el.costBannerText.textContent = !figures ? "Refresh to try again."
+    : `Profit is overstated until ${gaps.length === 1 ? "this is" : "these are"} entered. Past profit is then recalculated automatically.${canEnter ? "" : " Finance, an owner or an admin can enter them."}`;
+  el.costBannerList.innerHTML = gaps.map((item) => `
+    <li><div><strong>${item.label}</strong><small>${escapeHtml(item.detail)}</small></div>
+      ${canEnter ? `<button type="button" data-cost-go="${item.go}" aria-label="Enter ${item.label.toLowerCase()}">Enter</button>` : ""}</li>`).join("");
+  el.costGapsContext.textContent = !figures ? "These could not be checked. Refresh to try again."
+    : gaps.length ? "What is still missing is listed at the top of this page."
+      : "Overhead and admin staff cost are entered for every day, and every month has fuel and running costs.";
   el.costEntry.hidden = !canEnter;
   if (!el.expenseAmoeba.options.length && state.costFigures) fillCostForms();
   el.expenseList.innerHTML = state.expenses === null
@@ -1166,6 +1150,7 @@ function fillCostForms() {
   for (const field of costFields) daily[field].value = current[field] || "";
   // Start where the first gap is, so nothing before it is left out.
   daily.effective_from.value = state.costFigures?.suggested_from || today;
+  showMonthlyCost();
   el.expenseForm.reset();
   el.expenseForm.elements.expense_date.value = today;
   el.expenseAmoeba.innerHTML = '<option value="">Whole company (shared by headcount)</option>'
@@ -1193,17 +1178,27 @@ el.dailyCostForm.addEventListener("submit", (event) => {
   }, `Saved. Profit is recalculated from ${longDate(values.effective_from)}.`);
 });
 
-el.costBannerButton.addEventListener("click", () => {
-  // Only package rates left: those are set under Delivery pricing.
-  if (state.costFigures?.missing.every((item) => item.key === "package_rate")) {
-    el.allocatedPriceForm.closest("details").open = true;
-    el.allocatedPriceForm.scrollIntoView({ block: "center" });
-    return;
-  }
-  el.dailyCostPanel.open = true;
-  el.dailyCostPanel.scrollIntoView({ block: "center" });
-  el.dailyCostForm.elements.daily_overhead_ngn.focus({ preventScroll: true });
+// Take the user straight to the form that clears the item they pressed.
+el.costBannerList.addEventListener("click", (event) => {
+  const go = event.target.closest("[data-cost-go]")?.dataset.costGo;
+  if (!go) return;
+  const [panel, field] = costFields.includes(go) ? [el.dailyCostPanel, el.dailyCostForm.elements[go]]
+    : go === "pricing" ? [el.allocatedPriceForm.closest("details"), el.allocatedPriceForm.elements.price_ngn]
+      : [el.expensePanel, el.expenseForm.elements.amount_ngn];
+  if (panel === el.expensePanel) el.expenseForm.elements.category.value = go;
+  panel.open = true;
+  panel.scrollIntoView({ block: "center" });
+  field.focus({ preventScroll: true });
 });
+
+// Show the monthly equivalent, so a monthly total typed by mistake stands out.
+function showMonthlyCost() {
+  const names = { daily_overhead_ngn: "overhead", admin_staff_daily_cost_ngn: "admin staff" };
+  const parts = costFields.filter((field) => Number(el.dailyCostForm.elements[field].value) > 0)
+    .map((field) => `${money(Math.round(Number(el.dailyCostForm.elements[field].value) * 365 / 12))} a month for ${names[field]}`);
+  el.dailyCostMonthly.textContent = parts.length ? `That is about ${parts.join(" and ")}.` : "";
+}
+el.dailyCostForm.addEventListener("input", showMonthlyCost);
 
 el.expenseForm.addEventListener("submit", (event) => {
   event.preventDefault();

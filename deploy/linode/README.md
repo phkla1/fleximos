@@ -451,6 +451,19 @@ ssh -A lawani@212.71.252.254 'cd ~/fleximos && git pull --ff-only && \
   `pm2 logs <proc> --lines 60 --nostream | grep -iE 'error|exception|fail'` — expect
   `Nest application successfully started` and no *new* errors.
 
+### Keeping QA's deliveries up to date
+
+QA has no live Speedaf or Jumia connection (they moved to production on 10 Nov 2026), so its
+deliveries go stale. Refresh them from a dev checkout:
+
+```bash
+ssh lawani@212.71.252.254 'bash -s' < scripts/qa-copy-deliveries.sh
+```
+
+It copies production's daily package counts onto QA's own drivers and riders. Production is only read,
+and no names, phones, addresses or waybills are copied. It can be run again at any time: it replaces
+only the batches it made before (`qacopy_*`).
+
 ### Drift reconciliation — bringing a diverged checkout back onto `main`
 
 A feature is sometimes built **directly on QA as uncommitted edits** (and loose untracked
