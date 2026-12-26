@@ -27,8 +27,8 @@ Per rider, per calendar month:
   day's net ≥ threshold: `₦2,000 + ₦1,000 × floor((net − threshold) / ₦5,000)`.
   Threshold = ₦32,000 standard / ₦35,000 accommodated. Accommodation is the only factor
   (owner, 24 Dec 2026): not the target, the learning ramp, an override or the vehicle.
-  **Riders only.** Drivers are on a different plan that is not in the system yet (owner, 25 Dec 2026),
-  so their Wallet shows no pay or bonus figures.
+  **Riders only.** Drivers have their own plan (`Supervisor-Dashboard-Changes-Spec.md` §9.2). The P&L uses it,
+  but their Wallet does not show it yet.
   **Because it is already in hand, it is shown as "cash already taken", never folded
   into the owed/payday figure.**
 

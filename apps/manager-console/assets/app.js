@@ -525,8 +525,8 @@ function renderPnl() {
   el.pnlContext.textContent = `${pnl.period_start} → ${pnl.period_end}${incomplete ? " · incomplete" : ""}`;
   el.pnlCompleteness.innerHTML = [
     missingCosts.length ? `Not entered for some or all of this period: ${missingCosts.map((item) => escapeHtml(item.label.toLowerCase())).join(", ")}. Profit is overstated until finance enters ${missingCosts.length === 1 ? "it" : "them"} in the <a href="../finance-console/#costs">Finance console</a>.` : "",
-    leftOut.length ? `Monthly pay for ${leftOut.map(monthName).join(", ")} is not included, because pay is charged by whole month. Choose the full month to see profit after pay.` : "",
-    pnl.monthly_pay?.unfinished_month ? `${monthName(pnl.monthly_pay.unfinished_month)} is not finished: it carries the full month's expected pay against income so far.` : ""
+    leftOut.length ? `Rider pay for ${leftOut.map(monthName).join(", ")} is not included, because it is charged by whole month. Choose the full month to see profit after rider pay.` : "",
+    pnl.monthly_pay?.unfinished_month ? `${monthName(pnl.monthly_pay.unfinished_month)} is not finished: it carries the full month's expected rider pay against income so far.` : ""
   ].filter(Boolean).map((text) => `<p class="notice ${incomplete ? "error" : ""}">${text}</p>`).join("");
   const missing = (key) => missingCosts.some((item) => item.key === key);
   const cost = (value, key) => missing(key) && !Number(value) ? "Not entered" : money(value);
@@ -540,7 +540,7 @@ function renderPnl() {
     ["Maintenance", money(pnl.totals.maintenance_costs_ngn), ""],
     ["Incidents", money(pnl.totals.incident_costs_ngn || 0), ""],
     ["Rider pay", monthlyPay(pnl.totals.rider_pay_ngn), ""],
-    ["Driver pay", missing("driver_monthly_pay_ngn") ? cost(pnl.totals.driver_pay_ngn, "driver_monthly_pay_ngn") : monthlyPay(pnl.totals.driver_pay_ngn), missing("driver_monthly_pay_ngn") ? "metric-risk" : ""],
+    ["Driver pay", money(pnl.totals.driver_pay_ngn), ""],
     ["Daily rider bonuses", money(pnl.totals.daily_bonuses_ngn), ""],
     ["Daily overhead", cost(pnl.totals.daily_overhead_ngn, "daily_overhead_ngn"), missing("daily_overhead_ngn") ? "metric-risk" : ""],
     ["Admin staff", cost(pnl.totals.admin_staff_ngn, "admin_staff_daily_cost_ngn"), missing("admin_staff_daily_cost_ngn") ? "metric-risk" : ""],
@@ -1112,7 +1112,7 @@ document.getElementById("exportPnlCsv").addEventListener("click", () => {
     ["amoeba", "active_operators", "trips_completed", "hours_online", "net_earnings_ngn", "direct_expenses_ngn",
       "maintenance_costs_ngn", "incident_costs_ngn", "central_allocation_ngn", "transfer_credits_ngn", "transfer_charges_ngn",
       "rider_pay_ngn", "driver_pay_ngn", "daily_bonuses_ngn", "daily_overhead_ngn", "admin_staff_ngn",
-      "gross_pnl_ngn", "hourly_pnl_ngn", "target_attainment_pct", "costs_not_entered", "months_without_pay"],
+      "gross_pnl_ngn", "hourly_pnl_ngn", "target_attainment_pct", "costs_not_entered", "months_without_rider_pay"],
     ...state.pnl.amoebas.map((row) => [
       amoebaName(row.amoeba_id), row.active_operators, row.trips_completed, row.hours_online,
       row.net_earnings_ngn, row.direct_expenses_ngn, row.maintenance_costs_ngn, row.incident_costs_ngn ?? 0, row.central_allocation_ngn,

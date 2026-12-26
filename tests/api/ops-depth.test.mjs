@@ -342,7 +342,7 @@ test("entering a cost figure late recalculates a past P&L", async () => {
   const status = (await request("/ops/v1/cost-figures")).body;
   assert.ok(status.missing.length);
   const saved = await post("/ops/v1/economics-policies", "depth-costs-001", {
-    daily_overhead_ngn: 9000, admin_staff_daily_cost_ngn: 3000, driver_monthly_pay_ngn: 90000, effective_from: status.suggested_from
+    daily_overhead_ngn: 9000, admin_staff_daily_cost_ngn: 3000, effective_from: status.suggested_from
   });
   assert.equal(saved.response.status, 201);
 

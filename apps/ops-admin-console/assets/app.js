@@ -1149,7 +1149,6 @@ function fillEconomicsForm(policy) {
   const form = el.economicsPolicyForm.elements;
   form.policy_name.value = policy.policy_name;
   form.admin_staff_daily_cost_ngn.value = Number(policy.admin_staff_daily_cost_ngn);
-  form.driver_monthly_pay_ngn.value = Number(policy.driver_monthly_pay_ngn) || "";
   form.daily_overhead_ngn.value = Number(policy.daily_overhead_ngn);
   form.expected_hours_per_operator.value = Number(policy.expected_hours_per_operator);
   form.effective_from.value = String(policy.effective_from).slice(0, 10);
@@ -1504,7 +1503,7 @@ function render() {
     return `
     <article class="policy-row ${status}">
       <div><strong>${escapeHtml(policy.policy_name)}</strong><small>Effective ${escapeHtml(effectiveWindow(policy))}</small><span class="pill ${status === "active" ? "" : status}">${status}</span></div>
-      <div><strong>₦${Number(policy.admin_staff_daily_cost_ngn).toLocaleString()} admin staff a day</strong><small>Overhead ₦${Number(policy.daily_overhead_ngn).toLocaleString()} a day · driver ${Number(policy.driver_monthly_pay_ngn) ? `₦${Number(policy.driver_monthly_pay_ngn).toLocaleString()} a month` : "pay not entered"} · ${Number(policy.expected_hours_per_operator)}h/operator</small>
+      <div><strong>₦${Number(policy.admin_staff_daily_cost_ngn).toLocaleString()} admin staff a day</strong><small>Overhead ₦${Number(policy.daily_overhead_ngn).toLocaleString()} a day · ${Number(policy.expected_hours_per_operator)}h/operator</small>
         <span class="row-actions"><button type="button" class="linklike" data-edit-economics="${escapeHtml(policy.economics_policy_id)}">Edit</button></span></div>
     </article>`;
   }).join("") || `<div class="empty">No economics policies configured.</div>`;
@@ -2301,7 +2300,6 @@ el.economicsPolicyForm.addEventListener("submit", async (event) => {
       body: JSON.stringify({
         policy_name: values.policy_name,
         admin_staff_daily_cost_ngn: Number(values.admin_staff_daily_cost_ngn),
-        driver_monthly_pay_ngn: Number(values.driver_monthly_pay_ngn || 0),
         daily_overhead_ngn: Number(values.daily_overhead_ngn),
         expected_hours_per_operator: Number(values.expected_hours_per_operator),
         effective_from: values.effective_from

@@ -35,10 +35,11 @@ Settled by the owner on 24 to 26 Dec 2026:
 - **Manager alert time:** configurable. 10:00 is only the starting value.
 - **P&L:** must count the costs it leaves out today (§9).
 - **Overheads:** users enter them. The system must flag any that are missing.
-- **Drivers:** not on the riders' pay plan. No cash bonus of any kind is calculated for them yet.
+- **Drivers:** not on the riders' pay plan, and no cash bonus of any kind. They are paid every two weeks:
+  ₦35,000 for attendance (₦2,917 a day over 12 working days) plus 21% of the delivery revenue assigned
+  to them, at the package rates in the ops panel (§9.2).
 - **Rider pay is monthly:** the P&L charges it by month, not spread over days (§9.2).
 - **Finance can enter cost data** in the finance console.
-
 - **P&L costs:** rider pay, driver pay and daily overhead are all charged. Finance sees a banner until
   the missing figures are entered, and past profit then recalculates by itself (§9).
 - **Top-performer bonuses given to drivers:** cancelled in production on 26 Dec (12 bonuses, ₦24,000,
@@ -46,7 +47,9 @@ Settled by the owner on 24 to 26 Dec 2026:
 
 Still to come from the owner:
 
-- **The drivers' pay plan.** Until then, driver pay is one monthly amount per driver, entered by finance.
+- **Rates by package size.** The owner's plan names ₦700 for small packages and ₦1,200 for medium. The ops
+  panel holds one driver rate, ₦1,000, with no size. Jumia sends a size (S, M or L) for each package;
+  Speedaf does not send one. Until this is settled, the panel's single rate applies.
 
 ## 3. A — Closing out the last working day
 
@@ -169,8 +172,8 @@ Placed directly after Cockpit. The date range does not affect it, so the date ba
 **Riders** (one row each, furthest behind target first)
 
 - Name; revenue this week and this month, each against target to date
-- Expected pay at month end. **Drivers** show revenue against target only, with "Pay plan not set up"
-  in place of pay and bonuses
+- Expected pay at month end. **Drivers** show days attended, the 21% share and total
+  pay so far, without rider bonuses
 - The three ₦20,000 bonuses: secured, still possible, or missed, with the day count
 - Cash bonus earned so far (starts at ₦32,000, or ₦35,000 if accommodated)
 - **Query this pay** (§6)
@@ -372,7 +375,7 @@ Built, except fuel (§7).
 | Cost | Amount | Charged on |
 | --- | --- | --- |
 | Rider pay | ₦80,000 basic, plus each ₦20,000 bonus not missed | The month, as one amount |
-| Driver pay | The monthly amount per driver that finance enters | The month, as one amount |
+| Driver pay | ₦2,917 attendance, plus 21% of assigned delivery revenue | The day it is earned |
 | Rider daily cash bonus | Same rule as the Wallet | The day it is earned |
 | Rider daily top-performer bonus | The amount awarded, unless cancelled | The day it is awarded |
 | Daily overhead and admin staff cost | The figure in force that day | Every calendar day, split by active headcount |
@@ -380,14 +383,24 @@ Built, except fuel (§7).
 
 - Rider pay comes from the same calculation as the Wallet. The bonuses count as earned until they are
   missed, so a running month shows expected pay.
-- **Monthly pay appears only when the P&L covers a whole calendar month**, or the current month from
+- **Monthly rider pay appears only when the P&L covers a whole calendar month**, or the current month from
   the 1st to today, where it is the full expected amount. Any other period leaves it out and says so.
 - Early in a month, full pay against a few days of income looks like a loss, so the manager console
   says that the month is not finished.
-- **Joiners and leavers** are charged basic or driver pay for the days they were in service. The start
+- **Joining and leaving riders** are charged basic pay for the days they were in service. The start
   is the earlier of activation and first recorded work. The Wallet still shows a joiner the full basic,
   so the two differ in that month.
-- A driver's month is charged at the rate in force at the end of that month, or today for the current one.
+- **Driver attendance** is paid for each day worked, by the same test as riders: at least one delivery or
+  trip, or enough hours online. It does not need a check-in. In production only 4 of 300 driver
+  working days had one. An excused absence is not paid.
+- **No package rate:** a day with deliveries counts as attended even if no rate covers it, but its 21% is
+  ₦0 until a rate is set. Finance is told (§9.4). Production has 1,311 Speedaf packages from November
+  like this (822 by drivers), because its general rates start on 1 December.
+- **Sundays** earn a driver the 21% but no attendance pay, so attendance never passes ₦35,000 in two weeks.
+- **The 21%** is on packages delivered, not on packages handed out, and not on ride-hailing income.
+- Driver pay is charged by the day, so it needs no payday date and appears in every period, past ones
+  included. A back-dated rate change in the ops panel corrects past pay.
+- The three driver figures are stored in the earnings settings and have no edit screen yet.
 - Pay follows the amoeba a person is in now, as their revenue does.
 - Test operators are excluded.
 
@@ -407,10 +420,12 @@ Built, except fuel (§7).
 ### 9.4 Flagging and entering missing figures
 
 - **Banner:** a red banner stays at the top of the finance console until daily overhead, admin staff
-  cost and driver monthly pay are entered for every day since work began. ₦0 counts as not entered.
+  cost are entered for every day since work began. Both are totals for the whole company for one day. ₦0 counts as not entered.
 - **Back-calculation:** the P&L is calculated each time it is opened. The entry form starts on the
   first day with a gap, so saving a figure corrects every past period at once. A figure dated later
   leaves the earlier days flagged.
+- **Package rate:** the banner also names days when packages were delivered with no rate in the ops panel.
+  Setting a rate dated from the first such day fixes them.
 - Figures can be entered one at a time. A blank stays "not entered" and never hides an earlier figure.
 - A figure that changes is entered again with the date the new one starts.
 - **Cost figures** in the finance console also flags running expenses and fuel for the current month.
@@ -451,8 +466,9 @@ Each step goes to QA first, then to production once approved.
 
 **Profit and loss**
 - For a finished month, a rider in service all month costs the same in the P&L as in their Wallet.
-- A day or week view leaves monthly pay out and says so.
-- Driver pay uses the monthly amount finance entered. No cash bonus is charged for a driver.
+- A day or week view leaves rider pay out and says so.
+- A driver who works all 12 working days in two weeks costs ₦35,000 plus 21% of assigned revenue.
+- Driver pay appears in a day or week view. No cash bonus is charged for a driver.
 - The amoebas' shares of overhead add up to the company figure.
 - With a cost figure missing, finance, manager and analytics all say so.
 - Entering a figure dated in the past changes the past P&L with no further step.

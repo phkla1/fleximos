@@ -451,8 +451,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         created_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL
       );
-      -- What one driver is paid a month. 0 = not entered yet, as for the daily figures.
-      ALTER TABLE ops_economics_policies ADD COLUMN IF NOT EXISTS driver_monthly_pay_ngn NUMERIC(12, 2) NOT NULL DEFAULT 0;
 
       CREATE TABLE IF NOT EXISTS ops_fuel_issues (
         fuel_issue_id TEXT PRIMARY KEY,
@@ -1464,7 +1462,12 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       );
       ALTER TABLE ops_earnings_config
         ADD COLUMN IF NOT EXISTS cash_bonus_threshold_ngn NUMERIC(12, 2) NOT NULL DEFAULT 32000,
-        ADD COLUMN IF NOT EXISTS cash_bonus_threshold_accommodated_ngn NUMERIC(12, 2) NOT NULL DEFAULT 35000;
+        ADD COLUMN IF NOT EXISTS cash_bonus_threshold_accommodated_ngn NUMERIC(12, 2) NOT NULL DEFAULT 35000,
+        -- Drivers' plan (owner, 26 Dec 2026), paid every two weeks: ₦35,000 for
+        -- attending all 12 working days, plus 21% of their assigned delivery revenue.
+        ADD COLUMN IF NOT EXISTS driver_attendance_pay_ngn NUMERIC(12, 2) NOT NULL DEFAULT 35000,
+        ADD COLUMN IF NOT EXISTS driver_attendance_days INTEGER NOT NULL DEFAULT 12,
+        ADD COLUMN IF NOT EXISTS driver_revenue_share_pct NUMERIC(5, 2) NOT NULL DEFAULT 21;
 
       -- A supervisor-verified absence: a no-activity day excused with a reason
       -- (approved_leave / medical / bereavement …). Credited as a worked day

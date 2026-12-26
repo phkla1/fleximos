@@ -335,8 +335,8 @@ function labourModel(netEarnings, expectedLabourHours, actualPay = null) {
   return { adminLabourCost: adminCost, operatorLabourCost, totalLabourCost, effectiveHourlyCost, configured, mode };
 }
 
-// Costs come from the P&L, so this console and the manager's agree. Pay is
-// monthly there; here it is averaged over the days shown, to judge breakeven.
+// Costs come from the P&L, so this console and the manager's agree. Rider
+// pay is monthly there; here it is averaged over the days shown, to judge breakeven.
 function applyCosts() {
   const policy = state.economicsPolicies
     .filter((item) => String(item.effective_from).slice(0, 10) <= state.operatingDate)
@@ -348,7 +348,7 @@ function applyCosts() {
   if (!overrides.dailyOverheadAssumption) dailyOverheadAssumption = Number(costs.daily_overhead_ngn || 0) / days;
   state.actualPay = overrides.operatorLabourSharePct || overrides.labourCostPerHour || !state.pnl
     ? null
-    : Number(costs.accrued_monthly_pay_ngn || 0) + Number(costs.daily_bonuses_ngn || 0);
+    : Number(costs.accrued_monthly_pay_ngn || 0) + Number(costs.driver_pay_ngn || 0) + Number(costs.daily_bonuses_ngn || 0);
 }
 
 function dailyNetEarningsSeries() {
@@ -475,8 +475,7 @@ function renderEconomics(totals, expectedLabourHours) {
   // A cost nobody has entered counts as zero, so a verdict would be misleading.
   const entered = {
     daily_overhead_ngn: overrides.dailyOverheadAssumption,
-    admin_staff_daily_cost_ngn: overrides.adminLabourCost || overrides.labourCostPerHour,
-    driver_monthly_pay_ngn: overrides.operatorLabourSharePct || overrides.labourCostPerHour
+    admin_staff_daily_cost_ngn: overrides.adminLabourCost || overrides.labourCostPerHour
   };
   const missingCosts = (state.pnl?.missing_costs || []).filter((item) => !entered[item.key]).map((item) => item.label.toLowerCase());
   const costsUnread = !state.pnl && !Object.values(entered).every(Boolean);
@@ -495,7 +494,7 @@ function renderEconomics(totals, expectedLabourHours) {
     ? "The cost figures could not be loaded, so breakeven cannot be judged. Refresh to try again."
     : missingCosts.length
       ? `Not entered yet: ${missingCosts.join(", ")}. Breakeven cannot be judged without every cost. Finance enters them in ${ECONOMICS_SOURCE}.`
-      : `${money(totals.netEarnings)} Net Earnings less ${money(expectedLabourCost)} for staff, rider and driver pay and ${money(overhead)} overhead. Monthly pay is averaged over the days shown.`;
+      : `${money(totals.netEarnings)} Net Earnings less ${money(expectedLabourCost)} for staff, rider and driver pay and ${money(overhead)} overhead. Monthly rider pay is averaged over the days shown.`;
   el.cashOnHand.textContent = state.paymentsAvailable ? money(accountBalance || cashOnHand) : "Unavailable";
   el.cashOnHandNote.textContent = state.paymentsAvailable
     ? accountBalance

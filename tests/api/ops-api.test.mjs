@@ -1873,6 +1873,34 @@ test("a rejected check-in can be re-requested and reaches the supervisor again",
   assert.equal(guard.body.status, "approved", "an approved check-in stays approved");
 });
 
+test("driver pay reaches the P&L by the day: attendance plus 21% of assigned delivery revenue", async () => {
+  const DATE = "2026-06-22"; // a Monday
+  const send = async (path, key, body, method = "POST") => {
+    const result = await request(path, { method, headers: { "Idempotency-Key": key }, body: JSON.stringify(body) });
+    assert.ok(result.response.ok, `${path}: ${JSON.stringify(result.body)}`);
+    return result.body;
+  };
+  const driver = await send("/ops/v1/operators", "driver-pay-operator", {
+    person_id: "person_driver_pay", operator_type: "driver", operator_class: "driver", drivers_licence_no: "LAG12345AA1",
+    operator_status: "active", amoeba_id: "amoeba_mainland", site_id: "site_mainland_1"
+  });
+  const customer = await send("/ops/v1/delivery-customers", "driver-pay-customer", { name: "Driver Pay Client", contract_price_ngn: 1400 });
+  const rate = { operator_class: "driver", delivery_customer_id: customer.delivery_customer_id, effective_from: "2026-01-01" };
+  await send("/ops/v1/delivery-allocated-prices", "driver-pay-rate", { ...rate, price_ngn: 1000 });
+  const batch = await send("/ops/v1/delivery-batches", "driver-pay-batch", {
+    delivery_customer_id: customer.delivery_customer_id, amoeba_id: "amoeba_mainland", batch_date: DATE
+  });
+  const assignment = await send(`/ops/v1/delivery-batches/${batch.batch_id}/assignments`, "driver-pay-assign", { operator_id: driver.operator_id, assigned_count: 25 });
+  await send(`/ops/v1/delivery-assignments/${assignment.assignment_id}`, "driver-pay-progress", { delivered_count: 20, status: "completed" }, "PATCH");
+
+  const pay = async () => (await request(`/ops/v1/pnl?period_start=${DATE}&period_end=${DATE}`)).body.totals.driver_pay_ngn;
+  // 35,000 / 12 for the day, plus 21% of 20 delivered x 1,000.
+  assert.equal(await pay(), 7116.67);
+  // A back-dated rate change in the panel corrects the past.
+  await send("/ops/v1/delivery-allocated-prices", "driver-pay-rate-2", { ...rate, price_ngn: 1200, effective_from: "2026-06-01" });
+  assert.equal(await pay(), 7956.67);
+});
+
 test("pacing snapshot: scheduled earnings set the online target, deadline, and combined pace", async () => {
   const PACE_DATE = "2026-06-25";
 

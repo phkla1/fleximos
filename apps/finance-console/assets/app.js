@@ -1099,12 +1099,12 @@ function renderCostGaps() {
   const month = new Date(`${state.operatingDate}T00:00:00`).toLocaleDateString("en-NG", { month: "long", year: "numeric" });
   const canEnter = canFinanceMutate();
   const missingFigures = state.costFigures?.missing || [];
-  const figureItem = (label, key) => {
+  const figureItem = (label, key, where = "Enter it below") => {
     const gap = missingFigures.find((item) => item.key === key);
     return {
       label, unread: !state.costFigures, missing: Boolean(gap),
       detail: gap ? `Not entered for ${gap.missing_days === gap.total_days ? "any day" : `${gap.missing_days} days`} since ${longDate(gap.first_missing_date)}` : "",
-      where: canEnter ? "Enter it below" : "Finance, an owner or an admin enters it here"
+      where: canEnter ? where : "Finance, an owner or an admin enters it here"
     };
   };
   const fuelExpenses = state.expenses?.filter((item) => item.category === "fuel");
@@ -1115,13 +1115,13 @@ function renderCostGaps() {
     const names = missingFigures.map((item) => item.label.toLowerCase());
     const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
     el.costBannerTitle.textContent = `Profit is overstated: ${list} not entered`;
-    el.costBannerText.textContent = `Missing since ${longDate(state.costFigures.suggested_from)}. Once entered, past profit is recalculated automatically.`;
+    el.costBannerText.textContent = `Missing since ${longDate(missingFigures.map((item) => item.first_missing_date).sort()[0])}. Once entered, past profit is recalculated automatically.`;
     el.costBannerButton.hidden = !canEnter;
   }
   const items = [
-    figureItem("Daily overhead", "daily_overhead_ngn"),
-    figureItem("Admin staff daily cost", "admin_staff_daily_cost_ngn"),
-    figureItem("Driver monthly pay", "driver_monthly_pay_ngn"),
+    figureItem("Total daily overhead", "daily_overhead_ngn"),
+    figureItem("Total admin staff daily cost", "admin_staff_daily_cost_ngn"),
+    figureItem("Package rate", "package_rate", "Set it under Delivery pricing, dated from the first day missing"),
     {
       label: "Running expenses", unread: state.expenses === null, missing: !runningExpenses?.length,
       detail: `None entered for ${month}`, where: canEnter ? "Enter it below, under record an expense" : "Finance, a manager, an owner or an admin enters it"
@@ -1139,7 +1139,7 @@ function renderCostGaps() {
     : gaps.length ? "Some cost figures could not be checked" : "All key cost figures have been entered";
   el.costGapsContext.textContent = gaps.length
     ? "Profit and breakeven figures are incomplete until these are entered."
-    : "Overhead, admin staff cost and driver pay are entered for every day, and this month has fuel and running expenses.";
+    : "Overhead and admin staff cost are entered for every day, and this month has fuel and running expenses.";
   el.costGapsList.innerHTML = gaps.map((item) => `
     <article class="data-row alert ${item.unread ? "" : "critical"}">
       <div><strong>${item.label}</strong><small>${item.unread ? "Could not be checked. Refresh to try again" : escapeHtml(item.detail)}</small></div>
@@ -1159,7 +1159,7 @@ function renderCostGaps() {
 
 // Start both forms from what is already in force. Runs on first load and after
 // a save, never on a plain refresh, so it cannot wipe half-typed figures.
-const costFields = ["daily_overhead_ngn", "admin_staff_daily_cost_ngn", "driver_monthly_pay_ngn"];
+const costFields = ["daily_overhead_ngn", "admin_staff_daily_cost_ngn"];
 function fillCostForms() {
   const daily = el.dailyCostForm.elements;
   const current = state.costFigures?.current || {};
@@ -1194,6 +1194,12 @@ el.dailyCostForm.addEventListener("submit", (event) => {
 });
 
 el.costBannerButton.addEventListener("click", () => {
+  // Only package rates left: those are set under Delivery pricing.
+  if (state.costFigures?.missing.every((item) => item.key === "package_rate")) {
+    el.allocatedPriceForm.closest("details").open = true;
+    el.allocatedPriceForm.scrollIntoView({ block: "center" });
+    return;
+  }
   el.dailyCostPanel.open = true;
   el.dailyCostPanel.scrollIntoView({ block: "center" });
   el.dailyCostForm.elements.daily_overhead_ngn.focus({ preventScroll: true });

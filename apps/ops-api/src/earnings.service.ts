@@ -8,8 +8,12 @@ import { OpsService } from "./ops.service.js";
 
 type RampResolver = Awaited<ReturnType<OnboardingService["rampResolver"]>>;
 type DeliveryByDay = Awaited<ReturnType<DeliveriesService["operatorAllocatedByDay"]>>;
+type DeliveredDays = Awaited<ReturnType<DeliveriesService["deliveredDays"]>>;
+type Day = { ride: number; trips: number; hours: number; delivery: number; delivered: boolean };
+type DayActivity = Map<string, Day>;
+const emptyDay = (): Day => ({ ride: 0, trips: 0, hours: 0, delivery: 0, delivered: false });
 // Loaded once and reused when working out a month for many people.
-type SharedInputs = { ramp: RampResolver; deliveries: DeliveryByDay };
+type SharedInputs = { ramp: RampResolver; deliveries: DeliveryByDay; delivered: DeliveredDays };
 
 // Operator Earnings & Wallet — v1 (docs/Operator-Earnings-Wallet-Spec.md).
 //
@@ -105,7 +109,7 @@ export class EarningsService {
   // Per-day combined picture for one operator over a window: verified ride net
   // (authoritative only — a point/KPI must reward confirmed revenue), attributed
   // delivery earnings, trips and online hours. Keyed by YYYY-MM-DD.
-  private async dailyRows(operator: any, start: string, end: string, deliveries?: DeliveryByDay) {
+  private async dailyRows(operator: any, start: string, end: string, shared?: SharedInputs) {
     const rideRows = await this.db.many<any>(
       `SELECT record_date,
               SUM(net_earnings_ngn) AS ride_ngn,
@@ -116,21 +120,26 @@ export class EarningsService {
        GROUP BY record_date`,
       [operator.operator_id, start, end]
     );
-    const byDay = new Map<string, { ride: number; trips: number; hours: number; delivery: number }>();
+    const byDay: DayActivity = new Map();
     for (const row of rideRows) {
       byDay.set(this.dayKey(row.record_date), {
         ride: Number(row.ride_ngn || 0),
         trips: Number(row.trips || 0),
         hours: Number(row.hours || 0),
-        delivery: 0
+        delivery: 0,
+        delivered: false
       });
     }
-    const deliveryAll = deliveries || await this.deliveries.operatorAllocatedByDay(start, end);
+    const deliveryAll = shared?.deliveries || await this.deliveries.operatorAllocatedByDay(start, end);
     const deliveryByDay = deliveryAll.get(operator.operator_id) || new Map<string, number>();
     for (const [day, ngn] of deliveryByDay) {
-      const cur = byDay.get(day) || { ride: 0, trips: 0, hours: 0, delivery: 0 };
+      const cur = byDay.get(day) || emptyDay();
       cur.delivery = Number(ngn || 0);
       byDay.set(day, cur);
+    }
+    const delivered = shared?.delivered || await this.deliveries.deliveredDays(start, end);
+    for (const day of delivered.get(operator.operator_id) || []) {
+      byDay.set(day, { ...(byDay.get(day) || emptyDay()), delivered: true });
     }
     return byDay;
   }
@@ -162,37 +171,71 @@ export class EarningsService {
 
   async sharedInputs(periodYm: string): Promise<SharedInputs> {
     const win = this.monthWindow(periodYm);
-    const [ramp, deliveries] = await Promise.all([
-      this.onboarding.rampResolver(), this.deliveries.operatorAllocatedByDay(win.start, win.windowEnd)
+    const [ramp, deliveries, delivered] = await Promise.all([
+      this.onboarding.rampResolver(),
+      this.deliveries.operatorAllocatedByDay(win.start, win.windowEnd),
+      this.deliveries.deliveredDays(win.start, win.windowEnd)
     ]);
-    return { ramp, deliveries };
+    return { ramp, deliveries, delivered };
   }
 
-  // Cash bonuses earned by these riders between two dates, by operator.
-  async cashBonuses(riders: any[], start: string, end: string): Promise<Map<string, number>> {
-    const [cfg, rides, deliveries] = await Promise.all([
+  // Did this day count as worked? The same test for riders' and drivers' attendance.
+  private isWorked(day: Day, cfg: any): boolean {
+    return day.trips + (day.delivered ? 1 : 0) >= Number(cfg.worked_min_jobs) || day.hours >= Number(cfg.worked_min_hours);
+  }
+
+  // Bonuses and pay that belong to a single day, by operator, for a period:
+  // riders' cash bonuses and drivers' pay.
+  async dailyPay(operators: any[], start: string, end: string): Promise<Map<string, { cash_bonus_ngn: number; driver_pay_ngn: number }>> {
+    const [cfg, rides, deliveries, delivered] = await Promise.all([
       this.config(),
       this.db.many<any>(
-        `SELECT operator_id, record_date, SUM(net_earnings_ngn) AS net_ngn FROM ops_platform_daily_records
+        `SELECT operator_id, record_date, SUM(net_earnings_ngn) AS net_ngn,
+                SUM(trips_completed) AS trips, SUM(hours_online) AS hours
+         FROM ops_platform_daily_records
          WHERE record_date BETWEEN $1 AND $2 AND data_quality = 'authoritative' GROUP BY operator_id, record_date`,
         [start, end]
       ),
-      this.deliveries.operatorAllocatedByDay(start, end)
+      this.deliveries.operatorAllocatedByDay(start, end),
+      this.deliveries.deliveredDays(start, end)
     ]);
-    const nets = new Map<string, Map<string, number>>();
-    const add = (operatorId: string, date: string, ngn: number) => {
-      const days = nets.get(operatorId) || new Map<string, number>();
-      days.set(date, (days.get(date) || 0) + ngn);
-      nets.set(operatorId, days);
+    const activity = new Map<string, DayActivity>();
+    const at = (operatorId: string, date: string) => {
+      const days: DayActivity = activity.get(operatorId) || new Map();
+      activity.set(operatorId, days);
+      if (!days.has(date)) days.set(date, emptyDay());
+      return days.get(date)!;
     };
-    for (const row of rides) add(row.operator_id, this.dayKey(row.record_date), Number(row.net_ngn || 0));
-    for (const [operatorId, days] of deliveries) for (const [date, ngn] of days) add(operatorId, date, Number(ngn || 0));
-    return new Map(riders.map((rider) => {
-      const threshold = this.cashThreshold(rider, cfg);
-      const total = [...(nets.get(rider.operator_id)?.values() || [])]
-        .reduce((sum, net) => sum + this.cashBonusFor(this.round2(net), threshold, cfg), 0);
-      return [rider.operator_id, total];
+    for (const row of rides) {
+      Object.assign(at(row.operator_id, this.dayKey(row.record_date)), {
+        ride: Number(row.net_ngn || 0), trips: Number(row.trips || 0), hours: Number(row.hours || 0)
+      });
+    }
+    for (const [operatorId, days] of deliveries) for (const [date, ngn] of days) at(operatorId, date).delivery = Number(ngn || 0);
+    for (const [operatorId, days] of delivered) for (const date of days) at(operatorId, date).delivered = true;
+
+    return new Map(operators.map((operator) => {
+      const days: DayActivity = activity.get(operator.operator_id) || new Map();
+      if (operator.operator_class === "driver") return [operator.operator_id, { cash_bonus_ngn: 0, driver_pay_ngn: this.driverPay(days, cfg) }];
+      const threshold = this.cashThreshold(operator, cfg);
+      const cash = [...days.values()].reduce((sum, day) => sum + this.cashBonusFor(this.round2(day.ride + day.delivery), threshold, cfg), 0);
+      return [operator.operator_id, { cash_bonus_ngn: cash, driver_pay_ngn: 0 }];
     }));
+  }
+
+  // Drivers' plan: a day's attendance pay for each working day worked, plus a
+  // share of the delivery revenue assigned to them. Both are earned by the day, so
+  // no pay-period date is needed. Sundays earn no attendance pay: two weeks hold 12
+  // working days, which keeps attendance within the fortnight's maximum.
+  private driverPay(days: DayActivity, cfg: any): number {
+    const perDay = Number(cfg.driver_attendance_pay_ngn) / Number(cfg.driver_attendance_days);
+    let pay = 0;
+    for (const [date, day] of days) {
+      const sunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+      if (!sunday && this.isWorked(day, cfg)) pay += perDay;
+      pay += day.delivery * Number(cfg.driver_revenue_share_pct) / 100;
+    }
+    return this.round2(pay);
   }
 
   // Month-to-date standing for one operator. Pure compute from ingested data +
@@ -210,10 +253,8 @@ export class EarningsService {
     };
     const threshold = this.cashThreshold(operator, cfg);
     const required = Number(cfg.target_days_required);
-    const minJobs = Number(cfg.worked_min_jobs);
-    const minHours = Number(cfg.worked_min_hours);
 
-    const rows = await this.dailyRows(operator, win.start, win.windowEnd, shared?.deliveries);
+    const rows = await this.dailyRows(operator, win.start, win.windowEnd, shared);
     const excuseRows = await this.db.many<any>(
       "SELECT excuse_date FROM ops_absence_excuses WHERE operator_id = $1 AND excuse_date BETWEEN $2 AND $3",
       [operator.operator_id, win.start, win.end]
@@ -229,8 +270,7 @@ export class EarningsService {
     let todayOnTarget = false;
     for (const [date, day] of rows) {
       const net = this.round2(day.ride + day.delivery);
-      const jobs = day.trips + (day.delivery > 0 ? 1 : 0);
-      const worked = jobs >= minJobs || day.hours >= minHours;
+      const worked = this.isWorked(day, cfg);
       const dayTarget = targetOn(date);
       const onTarget = net >= dayTarget && dayTarget > 0;
       if (worked) workedDays += 1;
@@ -245,9 +285,7 @@ export class EarningsService {
     let excusedCredit = 0;
     for (const d of excuseDays) {
       const row = rows.get(d);
-      const jobs = row ? row.trips + (row.delivery > 0 ? 1 : 0) : 0;
-      const worked = row ? (jobs >= minJobs || row.hours >= minHours) : false;
-      if (!worked) excusedCredit += 1;
+      if (!row || !this.isWorked(row, cfg)) excusedCredit += 1;
     }
     const attendanceCount = workedDays + excusedCredit;
 
@@ -270,9 +308,9 @@ export class EarningsService {
       .reduce((sum, k) => sum + k.amount_ngn, 0);
     const projectedPay = this.round2(basic + onTrackBonus);
 
-    // This is the RIDERS' pay plan. Drivers are on a different one that is not in
-    // the system yet (owner, 25 Dec 2026), so they get activity but no pay figures:
-    // null, never a zero that could be read as "you earned nothing".
+    // This is the RIDERS' pay plan. Drivers have their own (see driverPay), which the
+    // Wallet does not show yet, so they get activity but no pay figures here: null,
+    // never a zero that could be read as "you earned nothing".
     const onPlan = operator.operator_class !== "driver";
 
     return {

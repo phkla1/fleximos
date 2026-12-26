@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DatabaseService } from "./database.service.js";
+import { DeliveriesService } from "./deliveries.service.js";
 import { EarningsService } from "./earnings.service.js";
 import { OpsService } from "./ops.service.js";
 
@@ -7,14 +8,13 @@ import { OpsService } from "./ops.service.js";
 // Everything is calculated when it is read, so entering a figure late (dated from
 // when it really applied) corrects every past period with no job to run.
 
-type FigureKey = "daily_overhead_ngn" | "admin_staff_daily_cost_ngn" | "driver_monthly_pay_ngn";
+type FigureKey = "daily_overhead_ngn" | "admin_staff_daily_cost_ngn";
 type Policy = Record<string, any>;
-export type MissingCost = { key: FigureKey; label: string; first_missing_date: string; missing_days: number; total_days: number };
+export type MissingCost = { key: FigureKey | "package_rate"; label: string; first_missing_date: string; missing_days: number; total_days: number };
 
 const figureLabels: Record<FigureKey, string> = {
   daily_overhead_ngn: "Daily overhead",
-  admin_staff_daily_cost_ngn: "Admin staff daily cost",
-  driver_monthly_pay_ngn: "Driver monthly pay"
+  admin_staff_daily_cost_ngn: "Admin staff daily cost"
 };
 
 // Shared expenses that the daily figures already contain.
@@ -50,7 +50,7 @@ export function figureOn(policies: Policy[], key: FigureKey, date: string): numb
   return found ? Number(found[key]) : 0;
 }
 
-// Pay is monthly, so a month is charged whole: only when the period covers all of
+// Rider pay is monthly, so a month is charged whole: only when the period covers all of
 // it, or all of it so far for the month still running.
 export function monthsIn(start: string, end: string, today: string) {
   const months = [...new Set(daysBetween(start, end < today ? end : today).map((date) => date.slice(0, 7)))];
@@ -73,7 +73,8 @@ export class CostFiguresService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(OpsService) private readonly ops: OpsService,
-    @Inject(EarningsService) private readonly earnings: EarningsService
+    @Inject(EarningsService) private readonly earnings: EarningsService,
+    @Inject(DeliveriesService) private readonly deliveries: DeliveriesService
   ) {}
 
   private policies() {
@@ -89,10 +90,10 @@ export class CostFiguresService {
     return row?.first_day ? day(row.first_day) : this.ops.lagosDate();
   }
 
-  // Everyone on the payroll at any time, with the days they were in service. The
+  // Riders on the payroll at any time, with the days they were in service. The
   // start is the earlier of activation and first recorded work, because some
   // people were working before they were activated in the system.
-  private async staff() {
+  private async riders() {
     return this.db.many<any>(
       `SELECT * FROM (
          SELECT o.*,
@@ -102,49 +103,41 @@ export class CostFiguresService {
               WHERE a.operator_id = o.operator_id)),
              (o.created_at AT TIME ZONE 'Africa/Lagos')::date)::text AS service_from,
            CASE WHEN o.operator_status = 'active' THEN NULL ELSE (o.deactivated_at AT TIME ZONE 'Africa/Lagos')::date::text END AS service_to
-         FROM ops_operators o WHERE o.is_test = false
+         FROM ops_operators o WHERE o.is_test = false AND o.operator_class <> 'driver'
        ) s WHERE s.operator_status = 'active' OR s.service_to IS NOT NULL`
     );
   }
 
-  private missing(policies: Policy[], staff: any[], start: string, end: string): MissingCost[] {
-    const today = this.ops.lagosDate();
-    const days = start > end ? [] : daysBetween(start, end);
-    const driverMonths = new Map<string, boolean>();
-    const hasDrivers = (ym: string) => {
-      if (!driverMonths.has(ym)) driverMonths.set(ym, staff.some((s) => s.operator_class === "driver" && serviceShare(ym, s.service_from, s.service_to) > 0));
-      return driverMonths.get(ym);
-    };
-    const lacks = (key: FigureKey, date: string) => {
-      if (key !== "driver_monthly_pay_ngn") return !figureOn(policies, key, date);
-      const ym = date.slice(0, 7);
-      return hasDrivers(ym) && !this.driverPay(policies, ym, today);
-    };
-    return (Object.keys(figureLabels) as FigureKey[]).flatMap((key) => {
-      const without = days.filter((date) => lacks(key, date));
-      return without.length
-        ? [{ key, label: figureLabels[key], first_missing_date: without[0], missing_days: without.length, total_days: days.length }]
-        : [];
-    });
+  // Drivers are paid for the days they worked, so their status does not matter.
+  private drivers() {
+    return this.db.many<any>("SELECT * FROM ops_operators WHERE operator_class = 'driver' AND is_test = false");
   }
 
-  // A month is paid at the rate in force at its end (or today, while it runs).
-  private driverPay(policies: Policy[], ym: string, today: string) {
-    const last = monthEnd(ym);
-    return figureOn(policies, "driver_monthly_pay_ngn", last < today ? last : today);
+  private async missing(policies: Policy[], start: string, end: string): Promise<MissingCost[]> {
+    const days = start > end ? [] : daysBetween(start, end);
+    if (!days.length) return [];
+    const gap = (key: MissingCost["key"], label: string, without: string[]): MissingCost[] => without.length
+      ? [{ key, label, first_missing_date: without[0], missing_days: without.length, total_days: days.length }]
+      : [];
+    return [
+      ...(Object.keys(figureLabels) as FigureKey[]).flatMap((key) =>
+        gap(key, figureLabels[key], days.filter((date) => !figureOn(policies, key, date)))),
+      // Delivered packages with no rate give the driver no share, so pay is too low.
+      ...gap("package_rate", "Package rate", await this.deliveries.daysWithoutRate(start, end))
+    ];
   }
 
   // What finance still has to enter, over the whole life of the business.
   async status() {
-    const [policies, staff, since] = await Promise.all([this.policies(), this.staff(), this.firstDay()]);
+    const [policies, since] = await Promise.all([this.policies(), this.firstDay()]);
     const today = this.ops.lagosDate();
-    const missing = this.missing(policies, staff, since, today);
+    const missing = await this.missing(policies, since, today);
     const current = Object.fromEntries((Object.keys(figureLabels) as FigureKey[]).map((key) => [key, figureOn(policies, key, today) || null]));
     return {
       since,
       missing,
       // Where a new entry should start so that nothing is left uncovered.
-      suggested_from: missing.map((item) => item.first_missing_date).sort()[0] || today,
+      suggested_from: missing.filter((item) => item.key !== "package_rate").map((item) => item.first_missing_date).sort()[0] || today,
       current
     };
   }
@@ -158,7 +151,7 @@ export class CostFiguresService {
   // Everything the P&L needs for a period.
   async forPeriod(start: string, end: string) {
     const today = this.ops.lagosDate();
-    const [policies, staff, firstDay] = await Promise.all([this.policies(), this.staff(), this.firstDay()]);
+    const [policies, riders, firstDay] = await Promise.all([this.policies(), this.riders(), this.firstDay()]);
     const from = start > firstDay ? start : firstDay;
     const to = end < today ? end : today;
     const days = from > to ? [] : daysBetween(from, to);
@@ -175,31 +168,27 @@ export class CostFiguresService {
       const included = months.included.includes(ym);
       const portion = days.filter((date) => date.startsWith(ym)).length / Number(monthEnd(ym).slice(8));
       const shared = await this.earnings.sharedInputs(ym);
-      const driverPay = this.driverPay(policies, ym, today);
-      for (const person of staff) {
-        const share = serviceShare(ym, person.service_from, person.service_to);
+      for (const rider of riders) {
+        const share = serviceShare(ym, rider.service_from, rider.service_to);
         if (!share) continue;
-        const target = pay(person.amoeba_id || null);
-        let amount: number;
-        if (person.operator_class === "driver") {
-          amount = driverPay * share;
-          if (included) target.driver_pay_ngn += amount;
-        } else {
-          const standing = await this.earnings.monthStanding(person, ym, shared);
-          const basic = Number(standing.basic_ngn);
-          amount = basic * share + (Number(standing.projected_pay_ngn) - basic);
-          if (included) target.rider_pay_ngn += amount;
-        }
+        const target = pay(rider.amoeba_id || null);
+        const standing = await this.earnings.monthStanding(rider, ym, shared);
+        const basic = Number(standing.basic_ngn);
+        const amount = basic * share + (Number(standing.projected_pay_ngn) - basic);
+        if (included) target.rider_pay_ngn += amount;
         target.accrued_monthly_pay_ngn += amount * portion;
       }
     }
 
     if (days.length) {
-      const riders = staff.filter((person) => person.operator_class !== "driver");
-      const cash = await this.earnings.cashBonuses(riders, from, to);
-      for (const rider of riders) {
-        const amount = cash.get(rider.operator_id) || 0;
-        if (amount) pay(rider.amoeba_id || null).daily_bonuses_ngn += amount;
+      const people = [...riders, ...await this.drivers()];
+      const daily = await this.earnings.dailyPay(people, from, to);
+      for (const person of people) {
+        const amounts = daily.get(person.operator_id);
+        if (!amounts?.cash_bonus_ngn && !amounts?.driver_pay_ngn) continue;
+        const target = pay(person.amoeba_id || null);
+        target.daily_bonuses_ngn += amounts.cash_bonus_ngn;
+        target.driver_pay_ngn += amounts.driver_pay_ngn;
       }
       const awards = await this.db.many<any>(
         `SELECT amoeba_id, SUM(amount_ngn) AS amount_ngn FROM ops_top_performer_awards
@@ -213,7 +202,7 @@ export class CostFiguresService {
       by_amoeba: byAmoeba,
       overhead_ngn: sum("daily_overhead_ngn"),
       admin_staff_ngn: sum("admin_staff_daily_cost_ngn"),
-      missing: this.missing(policies, staff, from, to),
+      missing: await this.missing(policies, from, to),
       monthly_pay: {
         included_months: months.included,
         left_out_months: months.left_out,

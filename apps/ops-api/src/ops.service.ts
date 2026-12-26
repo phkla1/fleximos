@@ -1925,7 +1925,6 @@ export class OpsService {
       admin_staff_daily_cost_ngn: this.number(body.admin_staff_daily_cost_ngn ?? 0, "admin_staff_daily_cost_ngn"),
       operator_labour_share_pct: this.number(body.operator_labour_share_pct ?? 0, "operator_labour_share_pct"),
       daily_overhead_ngn: this.number(body.daily_overhead_ngn ?? 0, "daily_overhead_ngn"),
-      driver_monthly_pay_ngn: this.number(body.driver_monthly_pay_ngn ?? 0, "driver_monthly_pay_ngn"),
       expected_hours_per_operator: this.number(body.expected_hours_per_operator ?? inForce?.expected_hours_per_operator ?? 10, "expected_hours_per_operator"),
       effective_from: effectiveFrom,
       effective_to: body.effective_to ? this.date(body.effective_to) : null,
@@ -1937,9 +1936,9 @@ export class OpsService {
     await this.db.exec(
       `INSERT INTO ops_economics_policies
        (economics_policy_id, policy_name, admin_staff_daily_cost_ngn,
-        operator_labour_share_pct, daily_overhead_ngn, driver_monthly_pay_ngn, expected_hours_per_operator,
+        operator_labour_share_pct, daily_overhead_ngn, expected_hours_per_operator,
         effective_from, effective_to, created_by_person_id, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       Object.values(policy)
     );
     await this.audit("economics_policy.created", "economics_policy", policy.economics_policy_id, null, policy, actorPersonId);

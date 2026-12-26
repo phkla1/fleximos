@@ -830,6 +830,44 @@ export class DeliveriesService {
     return byOperator;
   }
 
+  // The days each operator delivered anything. Counted from packages, not money,
+  // so a day still counts as worked when its package rate has not been set.
+  async deliveredDays(periodStart: string, periodEnd: string) {
+    const rows = await this.db.many<any>(
+      `SELECT DISTINCT a.operator_id, b.batch_date
+       FROM ops_delivery_assignments a
+       JOIN ops_delivery_batches b ON b.batch_id = a.batch_id
+       WHERE b.batch_date BETWEEN $1 AND $2 AND a.delivered_count > 0`,
+      [periodStart, periodEnd]
+    );
+    const byOperator = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const days = byOperator.get(row.operator_id) || new Set<string>();
+      byOperator.set(row.operator_id, days.add(this.dayKey(row.batch_date)));
+    }
+    return byOperator;
+  }
+
+  // Days with delivered packages that no allocated price covers: they are worth ₦0
+  // to the operator until somebody sets a rate for that date.
+  async daysWithoutRate(periodStart: string, periodEnd: string): Promise<string[]> {
+    const rows = await this.db.many<any>(
+      `SELECT DISTINCT b.batch_date
+       FROM ops_delivery_assignments a
+       JOIN ops_delivery_batches b ON b.batch_id = a.batch_id
+       JOIN ops_operators o ON o.operator_id = a.operator_id
+       WHERE b.batch_date BETWEEN $1 AND $2 AND a.delivered_count > 0 AND o.is_test = false
+         AND NOT EXISTS (
+           SELECT 1 FROM ops_delivery_allocated_prices p
+           WHERE p.effective_from <= b.batch_date AND (p.effective_to IS NULL OR p.effective_to >= b.batch_date)
+             AND p.operator_class IN (o.operator_class, 'all')
+             AND (p.delivery_customer_id IS NULL OR p.delivery_customer_id = b.delivery_customer_id))
+       ORDER BY b.batch_date`,
+      [periodStart, periodEnd]
+    );
+    return rows.map((row) => this.dayKey(row.batch_date));
+  }
+
   // Per-operator schedule for a single day — assigned/delivered parcel counts
   // and attributed earnings (daily basic applied once). Feeds the pacing engine
   // (online target, delivery pacing) without the leaderboard's range rollup.

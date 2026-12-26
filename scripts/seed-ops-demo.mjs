@@ -504,7 +504,6 @@ if (!economicsPolicies.length) {
   await post(opsBase, "/ops/v1/economics-policies", "realistic-seed-economics-policy", {
     policy_name: "Baseline daily economics",
     admin_staff_daily_cost_ngn: 50000,
-    driver_monthly_pay_ngn: 100000,
     daily_overhead_ngn: 75000,
     expected_hours_per_operator: 10,
     effective_from: dayAt(-(windowDays - 1))
